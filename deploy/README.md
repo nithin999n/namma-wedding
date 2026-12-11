@@ -1,0 +1,289 @@
+# Deploying Nammawedding to AWS Lightsail
+
+From a brand-new server to **https://nammawedding.com**. Follow the steps in order. Commands in
+`PowerShell` blocks run on your Windows PC; `bash` blocks run on the server (over SSH).
+
+Replace these placeholders wherever they appear:
+
+| Placeholder | Meaning |
+|---|---|
+| `SERVER_IP` | the Lightsail **static IP** (step 3) |
+| `YOUR-GITHUB-USERNAME` | your GitHub user (or organisation) name |
+| `C:\keys\nammawedding.pem` | where you saved the Lightsail SSH key (step 2) |
+
+**How it is laid out on the server**
+
+| What | Where |
+|---|---|
+| Code (one folder per deploy) | `/var/www/nammawedding/releases/<date>`; the live one is `/var/www/nammawedding/current` |
+| Settings and secrets | `/var/www/nammawedding/shared/.env` (only the app user can read it) |
+| Member photos (uploads) | `/var/lib/nammawedding/uploads`, **outside the code**, so deploys never delete them |
+| Database backups | `/var/backups/nammawedding/mysql` (daily at 02:30, last 7 days) |
+| App logs | `/var/www/nammawedding/logs`, or `pm2 logs` |
+| Nginx site | `/etc/nginx/sites-available/nammawedding.conf` |
+
+The app runs as a separate user, `nammawedding` (not root, not `ubuntu`), on `127.0.0.1:3000`. Nginx is the
+only thing the internet talks to.
+
+---
+
+## 1. Put the code on GitHub (private)
+
+On your PC, in the project folder (`E:\Hubballi clients\Namma Wedding`):
+
+```powershell
+git init -b main
+git add -A
+git status            # check: NO .env, NO storage/ or uploads/ in the list
+git commit -m "Nammawedding v1"
+```
+
+Create an **empty private** repository on GitHub: github.com → **New repository** → name `nammawedding` →
+**Private** → do *not* add a README, .gitignore or licence → **Create**. Then:
+
+```powershell
+git remote add origin https://github.com/YOUR-GITHUB-USERNAME/nammawedding.git
+git push -u origin main
+```
+
+(If you have the GitHub CLI: `gh repo create nammawedding --private --source . --push` does both.)
+
+Every later change: `git add -A`, `git commit -m "what changed"`, `git push`, then deploy (step 13).
+
+## 2. Create the Lightsail instance
+
+1. lightsail.aws.amazon.com → **Create instance**.
+2. Region: **Mumbai (ap-south-1)** (closest to your members).
+3. Platform **Linux/Unix** → **OS Only** → **Ubuntu 24.04 LTS**.
+4. SSH key: keep the default key and **Download** it. Save it as `C:\keys\nammawedding.pem`.
+5. Plan: **2 GB RAM** (or bigger).
+6. Name: `nammawedding-prod` → **Create instance**.
+
+Make the key usable by Windows' SSH (it refuses keys that other users can read):
+
+```powershell
+icacls C:\keys\nammawedding.pem /inheritance:r
+icacls C:\keys\nammawedding.pem /grant:r "$($env:USERNAME):(R)"
+```
+
+## 3. Static IP
+
+Instance → **Networking** → **Attach static IP** (or *Networking → Create static IP*), attach it to
+`nammawedding-prod`. Note the address: this is `SERVER_IP`. It never changes, even after a reboot.
+
+## 4. Lightsail firewall
+
+Instance → **Networking** → **IPv4 Firewall**. Make the rules exactly:
+
+| Application | Protocol | Port |
+|---|---|---|
+| SSH | TCP | 22 |
+| HTTP | TCP | 80 |
+| HTTPS | TCP | 443 ← **add this one**, it is not there by default |
+
+Do the same under **IPv6 Firewall** (or switch IPv6 networking off). For extra safety you can restrict SSH to
+your own IP address. The server also runs its own firewall (ufw) with the same three ports.
+
+## 5. GoDaddy DNS
+
+GoDaddy → **My Products** → `nammawedding.com` → **DNS** → **DNS Records**:
+
+| Type | Name | Value | TTL |
+|---|---|---|---|
+| A | `@` | `SERVER_IP` | 600 seconds |
+| CNAME | `www` | `nammawedding.com` (or `@`) | 1 hour |
+
+- **Edit** the existing `A @` record (GoDaddy's "Parked" record) rather than adding a second one; there must be
+  only one `A @` record.
+- Delete any `AAAA @` record (the parked page's IPv6).
+- If **Domain forwarding** is switched on for the domain, turn it **off**.
+- Leave the `MX`/`TXT` records alone if you use email on this domain.
+
+Check from your PC (it can take 5 minutes to a few hours):
+
+```powershell
+nslookup nammawedding.com
+nslookup www.nammawedding.com
+```
+
+Both must show `SERVER_IP` before step 10.
+
+## 6. Prepare the server
+
+Copy the `deploy` folder to the server and log in:
+
+```powershell
+cd "E:\Hubballi clients\Namma Wedding"
+scp -i C:\keys\nammawedding.pem -r deploy ubuntu@SERVER_IP:~/
+ssh -i C:\keys\nammawedding.pem ubuntu@SERVER_IP
+```
+
+(Type `yes` the first time.) On the server:
+
+```bash
+sudo bash ~/deploy/setup-server.sh
+```
+
+This takes 5–10 minutes. It installs Node.js 22 LTS, PM2, MySQL 8, Nginx and Certbot, adds 2 GB of swap,
+turns on the firewall (22/80/443), creates the `nammawedding` user and folders, and installs the daily
+backup. It is safe to run again.
+
+## 7. Database and settings (.env)
+
+```bash
+sudo bash ~/deploy/create-database.sh
+```
+
+This creates the `namma_wedding` database and a **dedicated MySQL user `namma_app`** (only allowed on this
+database, only from this server) with a random 41-character password. It writes the connection string and
+a random `JWT_SECRET` into `/var/www/nammawedding/shared/.env`. No password is shown on screen. The SQL it
+runs is in `deploy/mysql-create-user.sql`.
+
+Now fill in the remaining values:
+
+```bash
+sudo nano /var/www/nammawedding/shared/.env
+```
+
+- `SMTP_PASS`: a Gmail **App password** for nammawedding.help@gmail.com: Google Account → Security →
+  turn on **2-Step Verification** → **App passwords** → create one named "Nammawedding" → paste the 16
+  letters (no spaces). The normal Gmail password will **not** work.
+- `ADMIN_EMAIL`: the admin login email.
+- `ADMIN_PASSWORD`: a strong password (12+ characters). You will delete this line after step 9.
+
+Save with `Ctrl+O`, `Enter`, exit with `Ctrl+X`.
+
+## 8. Let the server download the code (GitHub deploy key)
+
+```bash
+sudo -iu nammawedding
+ssh-keygen -t ed25519 -C "nammawedding-server" -f ~/.ssh/id_ed25519 -N ""
+cat ~/.ssh/id_ed25519.pub
+```
+
+Copy the line it prints. GitHub → your `nammawedding` repo → **Settings** → **Deploy keys** → **Add deploy
+key** → title `lightsail`, paste the key, leave **Allow write access unticked** → **Add key**. Back on the
+server (still as `nammawedding`):
+
+```bash
+ssh -T git@github.com          # type "yes"; it should say "successfully authenticated"
+echo 'REPO_URL="git@github.com:YOUR-GITHUB-USERNAME/nammawedding.git"' > ~/shared/deploy.conf
+exit
+```
+
+## 9. First deploy and seed
+
+```bash
+sudo -iu nammawedding bin/update.sh
+```
+
+It downloads the code, installs packages, creates the database tables (`prisma migrate deploy`), builds the
+site, and starts it with PM2. The first run takes several minutes. It ends with `✔ Deployed`.
+
+Create the admin account and the membership plans (no demo profiles):
+
+```bash
+sudo -iu nammawedding bash -c 'cd current && npm run db:seed:prod'
+sudo -iu nammawedding pm2 save
+```
+
+Then remove the admin password from the settings file (it is only needed for seeding):
+
+```bash
+sudo sed -i '/^ADMIN_PASSWORD=/d' /var/www/nammawedding/shared/.env
+```
+
+Check the app answers locally: `curl -I http://127.0.0.1:3000` should show `HTTP/1.1 200 OK`.
+
+## 10. HTTPS certificate (Let's Encrypt)
+
+DNS must already point to the server (step 5).
+
+```bash
+sudo certbot certonly --nginx \
+  -d nammawedding.com -d www.nammawedding.com \
+  -m nammawedding.help@gmail.com --agree-tos --no-eff-email \
+  --deploy-hook "systemctl reload nginx"
+```
+
+Certificates renew automatically (a systemd timer runs twice a day). Test renewal:
+`sudo certbot renew --dry-run`.
+
+## 11. Nginx site
+
+```bash
+sudo -iu nammawedding bash -c 'cat current/deploy/nginx.conf' | sudo tee /etc/nginx/sites-available/nammawedding.conf >/dev/null
+sudo ln -sf /etc/nginx/sites-available/nammawedding.conf /etc/nginx/sites-enabled/nammawedding.conf
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+`nginx -t` must say `syntax is ok` and `test is successful`. The site sends `www` and `http://` to
+`https://nammawedding.com` (301), allows uploads up to 10 MB, gzips text, and caches build files for a year.
+
+## 12. Check everything
+
+- https://nammawedding.com loads with a padlock.
+- http://nammawedding.com and https://www.nammawedding.com both end up at https://nammawedding.com.
+- Register a test account: the OTP email arrives (check Spam the first time).
+- Log in as admin → you land on `/admin`.
+- Backups: `sudo /usr/local/sbin/nammawedding-backup-mysql` then `sudo ls -lh /var/backups/nammawedding/mysql`.
+- Reboot test: `sudo reboot`, wait a minute, and the site comes back by itself (PM2 starts on boot).
+
+**Recommended:** in Lightsail, instance → **Snapshots** → turn on **Automatic snapshots** (daily copy of the
+whole disk, including photos and the backup folder). The MySQL backups are on the same disk, so also
+download one now and then: `scp -i C:\keys\nammawedding.pem ubuntu@SERVER_IP:/tmp/x.sql.gz .` after
+`sudo cp /var/backups/nammawedding/mysql/<latest>.sql.gz /tmp/x.sql.gz && sudo chmod 644 /tmp/x.sql.gz`
+(delete `/tmp/x.sql.gz` afterwards).
+
+---
+
+## 13. Everyday tasks
+
+**Deploy a new version** (after `git push` from your PC):
+
+```bash
+sudo -iu nammawedding bin/update.sh
+```
+
+If the build fails, the live site keeps running the previous version. If the new version does not answer,
+the script switches back automatically.
+
+**Undo the last deploy:** `sudo -iu nammawedding bin/update.sh --rollback`. Code only: database migrations
+are not undone.
+
+**Logs:** `sudo -iu nammawedding pm2 logs nammawedding --lines 100` · Nginx:
+`sudo tail -f /var/log/nginx/nammawedding.error.log`
+
+**Restart the app:** `sudo -iu nammawedding pm2 restart nammawedding`
+
+**Status:** `sudo -iu nammawedding pm2 status` · `free -h` (memory) · `df -h` (disk)
+
+**Change a setting** in `.env`: `sudo nano /var/www/nammawedding/shared/.env`, then
+`sudo -iu nammawedding bin/update.sh` (values such as `APP_URL` are baked in at build time, so redeploy
+rather than just restarting).
+
+**Restore a backup** (overwrites the current data):
+
+```bash
+sudo ls /var/backups/nammawedding/mysql
+gunzip -c /var/backups/nammawedding/mysql/<file>.sql.gz | sudo mysql namma_wedding
+sudo -iu nammawedding pm2 restart nammawedding
+```
+
+**Change the database password:** `sudo bash ~/deploy/create-database.sh --rotate`, then redeploy.
+
+**Updated deploy files** (`setup-server.sh`, `backup-mysql.sh`): copy the `deploy` folder again (step 6) and
+re-run `sudo bash ~/deploy/setup-server.sh`. `update.sh` refreshes itself on every deploy. `nginx.conf`
+changes: repeat step 11.
+
+## Troubleshooting
+
+| Problem | Check |
+|---|---|
+| `502 Bad Gateway` | App not running: `sudo -iu nammawedding pm2 status` / `pm2 logs`. |
+| Certbot fails | DNS not pointing yet (`nslookup`), or port 80 closed in the Lightsail firewall. |
+| Site not loading at all | HTTPS 443 missing in the Lightsail firewall (step 4). |
+| OTP emails not arriving | `SMTP_PASS` must be a Gmail App password; see `pm2 logs` for SMTP errors. |
+| Build killed / very slow | Memory: check `free -h` shows 2 GB swap; close other work; retry. |
+| `Permission denied (publickey)` on deploy | Deploy key missing on GitHub, or `REPO_URL` uses https instead of `git@github.com:`. |

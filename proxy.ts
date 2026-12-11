@@ -1,0 +1,49 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE, verifySession } from "@/server/auth/jwt";
+import { homePathFor } from "@/lib/form";
+
+/**
+ * Optimistic route guard (signature check only, no DB). The real checks —
+ * account status, token revocation, roles — happen in pages and API handlers.
+ */
+const PROTECTED = ["/account", "/admin"];
+const GUEST_ONLY = ["/login", "/register", "/verify-email", "/forgot-password"];
+
+const matches = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
+
+export async function proxy(req: NextRequest) {
+  const { pathname, search } = req.nextUrl;
+  const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
+
+  if (matches(pathname, PROTECTED)) {
+    if (!session) {
+      const url = new URL("/login", req.url);
+      url.searchParams.set("next", `${pathname}${search}`);
+      return NextResponse.redirect(url);
+    }
+    // Admins have no matrimony profile, so /account is never their page (and vice versa).
+    if (matches(pathname, ["/admin"]) && session.role !== "ADMIN") {
+      return NextResponse.redirect(new URL("/account", req.url));
+    }
+    if (matches(pathname, ["/account"]) && session.role === "ADMIN") {
+      return NextResponse.redirect(new URL("/admin", req.url));
+    }
+  }
+
+  if (matches(pathname, GUEST_ONLY)) {
+    // Pages send `?session=expired` when the DB rejects a token whose signature
+    // is still valid (blocked / revoked). Drop the cookie to avoid a redirect loop.
+    if (req.nextUrl.searchParams.get("session") === "expired") {
+      const res = NextResponse.next();
+      res.cookies.delete(SESSION_COOKIE);
+      return res;
+    }
+    if (session) return NextResponse.redirect(new URL(homePathFor(session.role), req.url));
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/account/:path*", "/admin/:path*", "/login", "/register", "/verify-email", "/forgot-password"],
+};

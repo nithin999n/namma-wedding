@@ -1,0 +1,249 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  CircleIcon,
+  CrownIcon,
+  HeartHandshakeIcon,
+  LifeBuoyIcon,
+  PencilLineIcon,
+  SparklesIcon,
+  UserRoundIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { KasutiPattern } from "@/components/brand/kasuti-pattern";
+import { Rangoli } from "@/components/brand/rangoli";
+import { Reveal, RevealGroup, RevealItem } from "@/components/site/reveal";
+import { CompletenessRing } from "@/components/account/completeness-ring";
+import { EmptyState, StatusBadge, formatDate } from "@/components/account/bits";
+import { LogoutQuickLink } from "@/components/account/logout-quick-link";
+import { requireMemberPage } from "@/server/auth/page-guard";
+import { getMemberOverview, type MemberOverview } from "@/server/services/profile.service";
+import { matchesEmptyState } from "@/components/account/member-states";
+
+export const metadata: Metadata = { title: "My account" };
+
+const STATUS_LINE: Record<MemberOverview["profile"]["status"], string> = {
+  DRAFT: "Complete your profile and send it for review. Our team checks every profile before it goes live.",
+  PENDING_REVIEW: "Thank you! Our team is reviewing your profile. We will let you know as soon as it is approved.",
+  APPROVED: "Your profile is live. Members can now find you in search and recommended matches.",
+  REJECTED: "Your profile needs a few changes before it can go live. See the note on your profile page.",
+};
+
+function WelcomeCard({ o }: { o: MemberOverview }) {
+  const { profile, completeness } = o;
+  const cta =
+    profile.status === "DRAFT" || profile.status === "REJECTED"
+      ? { href: "/account/profile/edit", label: completeness.ready ? "Review and submit" : "Complete my profile" }
+      : { href: "/account/profile", label: "View my profile" };
+  return (
+    <Reveal className="relative overflow-hidden rounded-3xl bg-primary text-primary-foreground shadow-[0_30px_80px_-40px_rgba(79,10,26,0.8)]">
+      <KasutiPattern className="absolute inset-0 h-full w-full text-gold opacity-[0.12]" />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,transparent_0%,var(--maroon-deep)_80%)]"
+      />
+      <Rangoli className="nw-spin-slow absolute -right-24 -bottom-24 size-80 text-gold opacity-20" />
+      <div className="relative flex flex-col gap-8 p-6 sm:p-10 md:flex-row md:items-center md:justify-between">
+        <div className="max-w-xl space-y-4">
+          <p lang="kn" className="font-heading text-lg text-gold-soft">
+            ನಮಸ್ಕಾರ
+          </p>
+          <h1 className="text-4xl leading-tight font-semibold sm:text-5xl">Namaskara, {o.firstName}!</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-[0.12em] text-gold-soft ring-1 ring-white/15">
+              Profile ID · {profile.profileCode}
+            </span>
+            <StatusBadge status={profile.status} className="ring-white/20" />
+          </div>
+          <p className="text-sm leading-relaxed text-primary-foreground/80">{STATUS_LINE[profile.status]}</p>
+          <Button asChild className="h-11 rounded-full bg-gold px-6 text-accent-foreground hover:bg-gold-soft">
+            <Link href={cta.href}>
+              {cta.label} <ArrowRightIcon className="size-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+        <CompletenessRing percent={completeness.percent} size={148} className="self-center" />
+      </div>
+    </Reveal>
+  );
+}
+
+function MembershipCard({ o }: { o: MemberOverview }) {
+  const m = o.membership;
+  return (
+    <article className="flex h-full flex-col rounded-2xl border-2 border-gold/60 bg-card p-6">
+      <div className="flex items-center gap-3">
+        <span className="flex size-11 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40">
+          <CrownIcon className="size-5" aria-hidden="true" />
+        </span>
+        <div>
+          <p className="text-xs font-semibold tracking-[0.16em] text-muted-foreground uppercase">Membership</p>
+          <h2 className="text-2xl font-semibold">{m ? m.planName : "Free member"}</h2>
+        </div>
+      </div>
+      {m ? (
+        <dl className="mt-5 grid flex-1 grid-cols-2 gap-4 text-sm">
+          <div>
+            <dt className="text-muted-foreground">Valid until</dt>
+            <dd className="mt-0.5 font-semibold">{formatDate(m.endsAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Contacts viewed</dt>
+            <dd className="mt-0.5 font-semibold">
+              {m.contactViewsUsed} of {m.contactViewLimit}
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <ul className="mt-5 flex-1 space-y-2 text-sm text-foreground/80">
+          {["View complete profiles and family details", "See phone numbers and email", "Send unlimited interests"].map((t) => (
+            <li key={t} className="flex gap-2">
+              <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /> {t}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button asChild className="mt-6 h-11 rounded-full">
+        <Link href="/plans">{m ? "View plans" : "Upgrade"}</Link>
+      </Button>
+    </article>
+  );
+}
+
+function ChecklistCard({ o }: { o: MemberOverview }) {
+  const editable = o.profile.status !== "PENDING_REVIEW";
+  return (
+    <article className="flex h-full flex-col rounded-2xl border bg-card p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.16em] text-muted-foreground uppercase">Your profile</p>
+          <h2 className="text-2xl font-semibold">{o.completeness.percent}% complete</h2>
+        </div>
+        <CompletenessRing percent={o.completeness.percent} size={64} tone="dark" compact />
+      </div>
+      <ul className="mt-5 flex-1 space-y-2.5 text-sm">
+        {o.completeness.sections.map((s) => (
+          <li key={s.key} className={s.done ? "flex gap-2.5" : "flex gap-2.5 text-muted-foreground"}>
+            {s.done ? (
+              <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            ) : (
+              <CircleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+            )}
+            <span>
+              {s.done ? null : <span className="sr-only">To do: </span>}
+              {s.label}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <Button asChild variant="outline" className="mt-6 h-11 rounded-full">
+        <Link href={editable ? "/account/profile/edit" : "/account/profile"}>{editable ? "Edit profile" : "View profile"}</Link>
+      </Button>
+    </article>
+  );
+}
+
+const QUICK_LINKS = [
+  { href: "/account/profile", label: "My profile", text: "See your profile as you entered it", icon: UserRoundIcon },
+  { href: "/account/profile/edit", label: "Edit profile", text: "Update details and partner preferences", icon: PencilLineIcon },
+  { href: "/plans", label: "Plans", text: "Compare memberships and prices", icon: CrownIcon },
+  { href: "/contact", label: "Help & support", text: "Email or call our team", icon: LifeBuoyIcon },
+] as const;
+
+function QuickLinks() {
+  return (
+    <section aria-labelledby="quick-links-title">
+      <h2 id="quick-links-title" className="text-2xl font-semibold">
+        Quick links
+      </h2>
+      <RevealGroup className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {QUICK_LINKS.map((l) => (
+          <RevealItem key={l.href}>
+            <Link
+              href={l.href}
+              className="group flex h-full flex-col gap-3 rounded-2xl border bg-card p-4 transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-gold/60 hover:shadow-[0_18px_40px_-28px_rgba(42,26,20,0.45)] sm:p-5"
+            >
+              <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-primary transition-colors group-hover:bg-gold/20">
+                <l.icon className="size-5" aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block font-semibold">{l.label}</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{l.text}</span>
+              </span>
+            </Link>
+          </RevealItem>
+        ))}
+        <RevealItem>
+          <LogoutQuickLink />
+        </RevealItem>
+      </RevealGroup>
+    </section>
+  );
+}
+
+async function Dashboard() {
+  const auth = await requireMemberPage();
+  const o = await getMemberOverview(auth.id);
+  if (!o) {
+    return (
+      <EmptyState
+        icon={UserRoundIcon}
+        title="We could not find your profile"
+        text="Please contact our support team and we will set it up for you."
+        action={{ href: "/contact", label: "Contact support" }}
+      />
+    );
+  }
+  const matches = matchesEmptyState(o);
+  return (
+    <div className="space-y-8">
+      <WelcomeCard o={o} />
+      <RevealGroup className="grid gap-5 md:grid-cols-2">
+        <RevealItem>
+          <MembershipCard o={o} />
+        </RevealItem>
+        <RevealItem>
+          <ChecklistCard o={o} />
+        </RevealItem>
+      </RevealGroup>
+      <Reveal className="grid gap-5 md:grid-cols-2">
+        <EmptyState compact icon={SparklesIcon} {...matches} />
+        <EmptyState
+          compact
+          icon={HeartHandshakeIcon}
+          title="Interests"
+          text={
+            o.profile.status === "APPROVED"
+              ? "Interests that members send you will appear here, ready to accept or decline."
+              : "Once your profile is approved, members can send you interests and they will appear here."
+          }
+          action={{ href: "/account/interests", label: "Open interests" }}
+        />
+      </Reveal>
+      <QuickLinks />
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-8" aria-hidden="true">
+      <div className="h-72 animate-pulse rounded-3xl bg-primary/80" />
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="h-72 animate-pulse rounded-2xl bg-muted" />
+        <div className="h-72 animate-pulse rounded-2xl bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <Dashboard />
+    </Suspense>
+  );
+}

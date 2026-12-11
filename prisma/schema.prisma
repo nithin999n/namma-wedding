@@ -1,0 +1,572 @@
+// Nammawedding — database schema (MySQL 8, Prisma 7)
+// Conventions:
+//   * Primary keys are CUIDs (non-guessable, safe to expose in URLs/APIs).
+//   * Money is stored as integer paise (₹1 = 100 paise) — never floats.
+//   * "Actor" relations (interests, shortlists, reports, orders) point at User;
+//     everything a member fills in lives on Profile (1:1 with User).
+//   * Users are soft-deleted (status = DELETED + deletedAt) so payment history survives.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  PENDING_VERIFICATION // registered, email OTP not yet verified
+  ACTIVE
+  BLOCKED
+  DELETED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum ProfileCreatedFor {
+  SELF
+  SON
+  DAUGHTER
+  BROTHER
+  SISTER
+  RELATIVE
+  FRIEND
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum ProfileStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum MaritalStatus {
+  NEVER_MARRIED
+  DIVORCED
+  WIDOWED
+  AWAITING_DIVORCE
+  ANNULLED
+}
+
+enum IncomeRange {
+  NO_INCOME
+  UPTO_3L
+  L3_TO_5L
+  L5_TO_10L
+  L10_TO_15L
+  L15_TO_25L
+  L25_TO_50L
+  L50_TO_1CR
+  ABOVE_1CR
+  NOT_DISCLOSED
+}
+
+enum FamilyType {
+  JOINT
+  NUCLEAR
+  OTHER
+}
+
+enum FamilyValues {
+  TRADITIONAL
+  MODERATE
+  LIBERAL
+}
+
+enum Diet {
+  VEGETARIAN
+  EGGETARIAN
+  NON_VEGETARIAN
+  VEGAN
+  JAIN
+}
+
+enum Habit {
+  NO
+  OCCASIONALLY
+  YES
+}
+
+enum ManglikStatus {
+  YES
+  NO
+  PARTIAL
+  DONT_KNOW
+}
+
+enum PhotoVisibility {
+  ALL_MEMBERS
+  PAID_MEMBERS
+}
+
+enum PhotoStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  CREATED
+  PAID
+  FAILED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum InterestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+enum ReportReason {
+  FAKE_PROFILE
+  INAPPROPRIATE_CONTENT
+  HARASSMENT
+  SCAM_OR_FRAUD
+  ALREADY_MARRIED
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+// ─────────────────────────────────────────────────────────────
+// Accounts & auth
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique @db.VarChar(191) // stored lower-cased
+  passwordHash    String     @db.VarChar(100)
+  phone           String?    @db.VarChar(20) // contact detail — paid members only
+  role            Role       @default(USER)
+  status          UserStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt DateTime?
+  // Bumped on password reset / block / "log out everywhere": every JWT carries
+  // the version it was issued with, so older tokens stop working immediately.
+  tokenVersion    Int        @default(0)
+  blockedReason   String?    @db.VarChar(500)
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deletedAt       DateTime?
+
+  profile       Profile?
+  otps          Otp[]
+  orders        Order[]
+  subscriptions Subscription[]
+
+  interestsSent     Interest[]    @relation("InterestSender")
+  interestsReceived Interest[]    @relation("InterestReceiver")
+  shortlists        Shortlist[]   @relation("ShortlistOwner")
+  shortlistedBy     Shortlist[]   @relation("ShortlistTarget")
+  contactViews      ContactView[] @relation("ContactViewer")
+  contactViewedBy   ContactView[] @relation("ContactViewed")
+  reportsMade       Report[]      @relation("ReportReporter")
+  reportsAgainst    Report[]      @relation("ReportReported")
+
+  // Admin review trail
+  reportsResolved  Report[]  @relation("ReportResolver")
+  profilesReviewed Profile[] @relation("ProfileReviewer")
+  photosReviewed   Photo[]   @relation("PhotoReviewer")
+
+  @@index([status, createdAt])
+  @@index([role])
+  @@index([createdAt])
+}
+
+/// One-time passwords for email verification and password reset.
+/// Only a hash of the 6-digit code is stored.
+model Otp {
+  id         String     @id @default(cuid())
+  userId     String
+  purpose    OtpPurpose
+  codeHash   String     @db.VarChar(100)
+  attempts   Int        @default(0) // max 5
+  expiresAt  DateTime // createdAt + 10 min
+  consumedAt DateTime? // set when verified, or when superseded by a newer OTP
+  createdAt  DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+/// Fixed-window rate-limit counters (keyed like "otp-send:email:x@y.com" or
+/// "login:ip:1.2.3.4"). DB-backed so limits hold across PM2 processes.
+model RateLimit {
+  key     String   @id @db.VarChar(191)
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Profiles
+// ─────────────────────────────────────────────────────────────
+
+model Profile {
+  id          String @id @default(cuid())
+  userId      String @unique
+  profileCode String @unique @db.VarChar(12) // public ID, e.g. NW123456
+
+  profileCreatedFor ProfileCreatedFor @default(SELF) // self / son / daughter / brother / sister / relative / friend
+
+  // Basic
+  firstName     String         @db.VarChar(60) // free
+  lastName      String         @db.VarChar(60) // paid
+  gender        Gender
+  dateOfBirth   DateTime       @db.Date // age is free, exact DOB is paid
+  heightCm      Int?           @db.SmallInt
+  maritalStatus MaritalStatus?
+  motherTongue  String         @default("Kannada") @db.VarChar(40)
+  religion      String?        @db.VarChar(40)
+  caste         String?        @db.VarChar(80)
+  subCaste      String?        @db.VarChar(80)
+  gothra        String?        @db.VarChar(80)
+
+  // Location
+  country String  @default("India") @db.VarChar(60)
+  state   String? @db.VarChar(60)
+  city    String? @db.VarChar(80) // district / city
+
+  // Education & career
+  highestEducation String?      @db.VarChar(80)
+  educationField   String?      @db.VarChar(80)
+  occupation       String?      @db.VarChar(80)
+  employer         String?      @db.VarChar(120)
+  annualIncome     IncomeRange?
+
+  // Family
+  fatherOccupation String?       @db.VarChar(80)
+  motherOccupation String?       @db.VarChar(80)
+  brothers         Int?          @db.TinyInt
+  brothersMarried  Int?          @db.TinyInt
+  sisters          Int?          @db.TinyInt
+  sistersMarried   Int?          @db.TinyInt
+  familyType       FamilyType?
+  familyValues     FamilyValues?
+
+  // Lifestyle
+  diet     Diet?
+  smoking  Habit?
+  drinking Habit?
+
+  // Horoscope (optional)
+  rashi        String?        @db.VarChar(40)
+  nakshatra    String?        @db.VarChar(40)
+  manglik      ManglikStatus?
+  timeOfBirth  String?        @db.VarChar(8) // "HH:MM"
+  placeOfBirth String?        @db.VarChar(80)
+
+  aboutMe String? @db.Text
+
+  photoVisibility PhotoVisibility @default(ALL_MEMBERS)
+
+  // Moderation workflow: DRAFT → PENDING_REVIEW → APPROVED / REJECTED
+  status          ProfileStatus @default(DRAFT)
+  wizardStep      Int           @default(0) @db.TinyInt // last completed wizard step
+  rejectionReason String?       @db.VarChar(500)
+  submittedAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy        User?              @relation("ProfileReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  photos            Photo[]
+  partnerPreference PartnerPreference?
+
+  // Search: the hot path is "approved + opposite gender + age range"
+  @@index([status, gender, dateOfBirth])
+  @@index([status, submittedAt]) // admin approval queue
+  @@index([heightCm])
+  @@index([maritalStatus])
+  @@index([motherTongue])
+  @@index([religion, caste])
+  @@index([caste])
+  @@index([state, city])
+  @@index([city])
+  @@index([highestEducation])
+  @@index([annualIncome])
+  @@index([reviewedById])
+}
+
+/// Multi-value preferences are JSON string arrays (validated with Zod);
+/// an empty/null array means "any".
+model PartnerPreference {
+  id              String   @id @default(cuid())
+  profileId       String   @unique
+  ageMin          Int?     @db.TinyInt
+  ageMax          Int?     @db.TinyInt
+  heightMinCm     Int?     @db.SmallInt
+  heightMaxCm     Int?     @db.SmallInt
+  maritalStatuses Json? // MaritalStatus[]
+  religions       Json? // string[]
+  castes          Json? // string[]
+  motherTongues   Json? // string[]
+  educations      Json? // string[]
+  states          Json? // string[]
+  cities          Json? // string[]
+  incomeRanges    Json? // IncomeRange[]
+  notes           String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+/// Up to 6 per profile (enforced in the service layer); one isPrimary.
+model Photo {
+  id              String      @id @default(cuid())
+  profileId       String
+  storageKey      String      @db.VarChar(255) // path/key inside the StorageProvider
+  width           Int         @db.SmallInt
+  height          Int         @db.SmallInt
+  sizeBytes       Int
+  isPrimary       Boolean     @default(false)
+  sortOrder       Int         @default(0) @db.TinyInt
+  status          PhotoStatus @default(PENDING)
+  rejectionReason String?     @db.VarChar(500)
+  reviewedAt      DateTime?
+  reviewedById    String?
+  createdAt       DateTime    @default(now())
+
+  profile    Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("PhotoReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([profileId, status, sortOrder])
+  @@index([status, createdAt]) // admin photo queue
+  @@index([reviewedById])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Membership & payments
+// ─────────────────────────────────────────────────────────────
+
+/// Admin-editable membership plans (Silver / Gold / Platinum ...).
+model Plan {
+  id               String  @id @default(cuid())
+  code             String  @unique @db.VarChar(40) // e.g. "GOLD"
+  name             String  @db.VarChar(60)
+  description      String? @db.VarChar(500)
+  pricePaise       Int // ₹2,999 → 299900
+  durationDays     Int     @db.SmallInt
+  contactViewLimit Int // how many profiles' contact details can be unlocked
+  features         Json? // optional extra string[] bullet points for the pricing card
+  badge            String? @db.VarChar(30) // e.g. "Recommended" — shown above the pricing card
+
+  // Plan capabilities. Shown on the pricing cards now; to be enforced server-side as the features ship.
+  unlimitedForAccepted Boolean @default(false) // contact limit does not apply to accepted matches
+  highlightProfile     Boolean @default(false) // member's profile is highlighted in search results
+  letMatchesContact    Boolean @default(false) // matches may contact this member directly
+  privateBrowsing      Boolean @default(false) // view profiles without appearing in "who viewed me"
+
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders        Order[]
+  subscriptions Subscription[]
+
+  @@index([isActive, sortOrder])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  userId          String
+  planId          String
+  amountPaise     Int
+  currency        String      @default("INR") @db.VarChar(3)
+  status          OrderStatus @default(CREATED)
+  provider        String      @db.VarChar(20) // "mock" | "cashfree" ...
+  providerOrderId String?     @db.VarChar(100)
+  planSnapshot    Json // plan name/price/duration/limits at purchase time
+  paidAt          DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  plan         Plan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments     Payment[]
+  subscription Subscription?
+
+  @@unique([provider, providerOrderId])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([planId])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  provider          String        @db.VarChar(20)
+  providerPaymentId String        @db.VarChar(100)
+  status            PaymentStatus @default(PENDING)
+  amountPaise       Int
+  method            String?       @db.VarChar(40) // upi / card / netbanking ...
+  rawResponse       Json? // provider payload, for audits (no card data)
+  verifiedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerPaymentId]) // idempotent verify/webhook handling
+  @@index([orderId])
+  @@index([status, createdAt])
+}
+
+/// De-duplicates gateway webhooks (providers retry deliveries).
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String    @db.VarChar(20)
+  eventId     String    @db.VarChar(150)
+  eventType   String    @db.VarChar(80)
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([provider, eventId])
+}
+
+/// Created only after a payment is verified server-side.
+model Subscription {
+  id               String             @id @default(cuid())
+  userId           String
+  planId           String
+  orderId          String             @unique
+  status           SubscriptionStatus @default(ACTIVE)
+  startsAt         DateTime
+  endsAt           DateTime
+  contactViewLimit Int
+  contactViewsUsed Int                @default(0)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  plan         Plan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  contactViews ContactView[]
+
+  // "Is this user paid right now?" → userId + status + endsAt
+  @@index([userId, status, endsAt])
+  @@index([planId])
+  @@index([status, endsAt])
+}
+
+/// A paid member unlocking another member's phone/email. Counted once per pair
+/// against the subscription's contactViewLimit.
+model ContactView {
+  id             String   @id @default(cuid())
+  viewerId       String
+  viewedId       String
+  subscriptionId String
+  createdAt      DateTime @default(now())
+
+  viewer       User         @relation("ContactViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewed       User         @relation("ContactViewed", fields: [viewedId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([viewerId, viewedId])
+  @@index([viewedId])
+  @@index([subscriptionId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Matching interactions
+// ─────────────────────────────────────────────────────────────
+
+model Interest {
+  id          String         @id @default(cuid())
+  senderId    String
+  receiverId  String
+  status      InterestStatus @default(PENDING)
+  message     String?        @db.VarChar(500)
+  respondedAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  sender   User @relation("InterestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("InterestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status, createdAt])
+  @@index([senderId, status, createdAt])
+}
+
+model Shortlist {
+  id        String   @id @default(cuid())
+  ownerId   String
+  targetId  String
+  createdAt DateTime @default(now())
+
+  owner  User @relation("ShortlistOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  target User @relation("ShortlistTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, targetId])
+  @@index([ownerId, createdAt])
+  @@index([targetId])
+}
+
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String
+  reportedId   String
+  reason       ReportReason
+  details      String?      @db.Text
+  status       ReportStatus @default(OPEN)
+  adminNote    String?      @db.VarChar(1000)
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+
+  reporter   User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported   User  @relation("ReportReported", fields: [reportedId], references: [id], onDelete: Cascade)
+  resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt]) // admin queue
+  @@index([reportedId])
+  @@index([reporterId])
+  @@index([resolvedById])
+}

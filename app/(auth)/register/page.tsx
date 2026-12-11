@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AuthCard } from "@/components/auth/auth-card";
+import { RegisterForm } from "@/components/auth/register-form";
+
+export const metadata: Metadata = { title: "Create your account" };
+
+export default function RegisterPage() {
+  return (
+    <AuthCard
+      title="Begin your journey"
+      subtitle="Create a free account. We'll email you a code to verify it."
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link href="/login" className="font-semibold text-primary hover:underline">
+            Log in
+          </Link>
+        </>
+      }
+    >
+      <RegisterForm />
+    </AuthCard>
+  );
+}
