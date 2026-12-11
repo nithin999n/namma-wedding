@@ -21,12 +21,13 @@ step() { printf '\n▶ %s\n' "$*"; }
 ok()   { printf '  ✔ %s\n' "$*"; }
 die()  { printf '  ✖ %s\n' "$*" >&2; exit 1; }
 
-# N random letters/digits. Reads a fixed number of bytes, so nothing in the pipe is cut off early
-# (the old `tr < /dev/urandom | head -c N` was killed by SIGPIPE, which pipefail turned into a silent exit).
+# N random letters/digits from `openssl rand`. Nothing in the pipe stops reading early: the old
+# `tr < /dev/urandom | head -c N` killed tr with SIGPIPE (exit 141), and pipefail turned that into a
+# silent exit. The string is cut to length by bash, not by a pipe.
 random_secret() {
   local out=""
   while (( ${#out} < $1 )); do
-    out+="$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')"
+    out+="$(openssl rand -base64 96 | LC_ALL=C tr -dc 'A-Za-z0-9')"
   done
   printf '%s' "${out:0:$1}"
 }
@@ -54,6 +55,7 @@ set_env() {
 step "Checks"
 [[ $EUID -eq 0 ]] || die "Run as root: sudo bash $0"
 command -v mysql >/dev/null || die "mysql client not found. Run deploy/setup-server.sh first."
+command -v openssl >/dev/null || die "openssl not found:  sudo apt-get install -y openssl"
 [[ -f "$SQL_FILE" ]] || die "Missing $SQL_FILE (copy the whole deploy folder to the server)."
 id "$APP_USER" >/dev/null 2>&1 || die "User $APP_USER does not exist. Run deploy/setup-server.sh first."
 mysql -e 'SELECT 1' >/dev/null || die "Cannot connect to MySQL as root (sudo mysql). Is MySQL running?  sudo systemctl status mysql"

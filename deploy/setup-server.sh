@@ -33,7 +33,8 @@ apt-get install -y ca-certificates curl gnupg git ufw unattended-upgrades
 timedatectl set-timezone Asia/Kolkata
 
 step "2 GB swap (helps 'next build' on a 2 GB server)"
-if ! swapon --show | grep -q '/swapfile'; then
+# Read /proc/swaps directly: `swapon --show | grep -q` can trip SIGPIPE under pipefail.
+if ! grep -qs '^/swapfile ' /proc/swaps; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
   mkswap /swapfile
