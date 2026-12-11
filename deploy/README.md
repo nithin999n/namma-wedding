@@ -137,7 +137,9 @@ sudo bash ~/deploy/create-database.sh
 This creates the `namma_wedding` database and a **dedicated MySQL user `namma_app`** (only allowed on this
 database, only from this server) with a random 41-character password. It writes the connection string and
 a random `JWT_SECRET` into `/var/www/nammawedding/shared/.env`. No password is shown on screen. The SQL it
-runs is in `deploy/mysql-create-user.sql`.
+runs is in `deploy/mysql-create-user.sql`. Every step prints a ✔ line and the script ends with a list of
+the settings in the file (names only); if the `.env` already exists, its other values are kept. It ends
+with `✔ Done` or a list of values still to fill in. If it stops, the last `✖` line says why.
 
 Now fill in the remaining values:
 
@@ -278,6 +280,12 @@ re-run `sudo bash ~/deploy/setup-server.sh`. `update.sh` refreshes itself on eve
 changes: repeat step 11.
 
 ## Troubleshooting
+
+**`npm ci` / `prisma generate` says `DATABASE_URL` is missing:** run
+`sudo bash ~/deploy/create-database.sh` (it adds `DATABASE_URL` and `JWT_SECRET` without touching the
+other values). If you created the `.env` yourself with `sudo nano`, it belongs to root and the app user
+cannot read it; the script fixes the owner, or by hand:
+`sudo chown nammawedding:nammawedding /var/www/nammawedding/shared/.env && sudo chmod 600 /var/www/nammawedding/shared/.env`.
 
 | Problem | Check |
 |---|---|
