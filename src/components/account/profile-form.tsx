@@ -26,25 +26,9 @@ import {
   RELIGIONS,
   STATES,
 } from "@/lib/validation/profile";
+import { AGES, EDUCATION_SUGGESTIONS, HEIGHTS, type ProfileFormValues } from "@/lib/profile-form-values";
 
-type Marital = (typeof MARITAL_STATUSES)[number];
-
-/** Form state: every input holds a string ("" = not filled in); the API turns them into numbers / nulls. */
-export interface ProfileFormValues {
-  firstName: string; lastName: string; heightCm: string; maritalStatus: string; motherTongue: string;
-  religion: string; caste: string; subCaste: string; gothra: string;
-  country: string; state: string; city: string;
-  highestEducation: string; educationField: string; occupation: string; employer: string; annualIncome: string;
-  fatherOccupation: string; motherOccupation: string; brothers: string; brothersMarried: string; sisters: string;
-  sistersMarried: string; familyType: string; familyValues: string;
-  diet: string; smoking: string; drinking: string;
-  rashi: string; nakshatra: string; manglik: string; timeOfBirth: string; placeOfBirth: string;
-  aboutMe: string; photoVisibility: string;
-  partner: {
-    ageMin: string; ageMax: string; heightMinCm: string; heightMaxCm: string; maritalStatuses: Marital[];
-    religions: string; castes: string; educations: string; locations: string; notes: string;
-  };
-}
+export type { ProfileFormValues };
 
 type Status = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
 
@@ -56,17 +40,6 @@ interface SaveResult {
 const fieldCls =
   "h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 aria-invalid:border-destructive";
 const selectCls = `${fieldCls} appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23790f28%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_0.75rem_center] bg-no-repeat pr-9`;
-
-/** 4′6″ … 7′0″ in whole inches, stored as centimetres. */
-const HEIGHTS = Array.from({ length: 31 }, (_, i) => {
-  const inches = 54 + i;
-  return { cm: Math.round(inches * 2.54), label: `${Math.floor(inches / 12)}′${inches % 12}″ (${Math.round(inches * 2.54)} cm)` };
-});
-const AGES = Array.from({ length: 53 }, (_, i) => 18 + i);
-const EDUCATION_SUGGESTIONS = [
-  "B.E. / B.Tech", "M.E. / M.Tech", "MBBS", "MD / MS", "BDS", "B.Com", "M.Com", "CA", "B.Sc", "M.Sc", "BCA", "MCA",
-  "BBA", "MBA", "B.A.", "M.A.", "LLB", "B.Pharm", "Diploma", "PhD", "PUC / 12th",
-];
 
 const SECTIONS = [
   { id: "basic", label: "Basic details" },

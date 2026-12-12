@@ -5,6 +5,8 @@ import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { ABOUT_ME_MIN, MARITAL_STATUSES, type ProfileUpdate } from "@/lib/validation/profile";
 import type { Prisma } from "@/generated/prisma/client";
+import { sendNotification } from "@/server/providers/email";
+import { profileSubmittedEmail } from "@/server/emails/notification-emails";
 
 /** The member's own profile, as shown in their account (owners see every field of their own profile). */
 export type MyProfile = NonNullable<Awaited<ReturnType<typeof loadProfile>>> & {
@@ -121,19 +123,28 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
   };
 
   const backToReview = current.status === "APPROVED";
-  await db.profile.update({
+  const saved = await db.profile.update({
     where: { id: current.id },
     data: {
       ...fields,
       ...(backToReview ? { status: "PENDING_REVIEW", submittedAt: new Date() } : {}),
       partnerPreference: { upsert: { create: partnerData, update: partnerData } },
     },
+    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
   });
+  if (backToReview) {
+    sendNotification(
+      profileSubmittedEmail({ to: saved.user.email, name: saved.firstName, profileCode: saved.profileCode }),
+    );
+  }
   return { status: backToReview ? "PENDING_REVIEW" : current.status };
 }
 
-/** DRAFT / REJECTED → PENDING_REVIEW, once every required section is complete. */
-export async function submitMyProfile(userId: string): Promise<void> {
+/**
+ * DRAFT / REJECTED → PENDING_REVIEW, once every required section is complete and the member
+ * has confirmed the details are true and agreed to the profile being shown (consent is recorded).
+ */
+export async function submitMyProfile(userId: string, consent: boolean): Promise<void> {
   const profile = await getMyProfile(userId);
   if (!profile) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
   if (profile.status === "PENDING_REVIEW") return;
@@ -145,10 +156,19 @@ export async function submitMyProfile(userId: string): Promise<void> {
     const missing = completeness.sections.filter((s) => !s.done).map((s) => s.label.toLowerCase());
     throw new AppError(ErrorCode.VALIDATION_ERROR, `Please complete: ${missing.join("; ")}.`, 400);
   }
-  await db.profile.update({
+  if (!consent) {
+    throw new AppError(ErrorCode.VALIDATION_ERROR, "Please tick the confirmation box to continue.", 400, {
+      fields: { consent: "Please confirm to continue" },
+    });
+  }
+  const submitted = await db.profile.update({
     where: { id: profile.id },
-    data: { status: "PENDING_REVIEW", submittedAt: new Date(), rejectionReason: null },
+    data: { status: "PENDING_REVIEW", submittedAt: new Date(), consentAt: new Date(), rejectionReason: null },
+    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
   });
+  sendNotification(
+    profileSubmittedEmail({ to: submitted.user.email, name: submitted.firstName, profileCode: submitted.profileCode }),
+  );
 }
 
 /** The member's current paid membership, if any. */

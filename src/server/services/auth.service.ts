@@ -9,6 +9,8 @@ import { signSession } from "@/server/auth/jwt";
 import { issueOtp, verifyOtp } from "@/server/services/otp.service";
 import { Prisma } from "@/generated/prisma/client";
 import { business } from "@/lib/site";
+import { sendNotification } from "@/server/providers/email";
+import { passwordChangedEmail, welcomeEmail } from "@/server/emails/notification-emails";
 
 const publicUserSelect = {
   id: true,
@@ -145,6 +147,7 @@ export async function verifyEmail(email: string, code: string): Promise<{ user: 
     data: { status: "ACTIVE", emailVerifiedAt: new Date(), lastLoginAt: new Date() },
     select: publicUserSelect,
   });
+  sendNotification(welcomeEmail({ to: updated.email, name: updated.profile?.firstName ?? "there" }));
   return sessionFor(updated);
 }
 
@@ -231,8 +234,9 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
 
   await verifyOtp({ userId: user.id, purpose: "PASSWORD_RESET", code: input.code });
 
-  await db.user.update({
+  const changed = await db.user.update({
     where: { id: user.id },
+    select: { email: true, profile: { select: { firstName: true } } },
     data: {
       passwordHash: await hashPassword(input.password),
       tokenVersion: { increment: 1 }, // sign out everywhere
@@ -240,6 +244,7 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
       ...(user.status === "PENDING_VERIFICATION" ? { status: "ACTIVE", emailVerifiedAt: new Date() } : {}),
     },
   });
+  sendNotification(passwordChangedEmail({ to: changed.email, name: changed.profile?.firstName ?? "there" }));
 }
 
 // ─── Me ─────────────────────────────────────────────────────

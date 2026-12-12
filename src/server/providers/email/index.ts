@@ -15,6 +15,13 @@ class SmtpEmailProvider implements EmailProvider {
       port,
       secure: port === 465,
       auth: e.SMTP_USER ? { user: e.SMTP_USER, pass: e.SMTP_PASS } : undefined,
+      // Re-use one authenticated connection instead of logging in to Gmail for every email.
+      pool: true,
+      maxConnections: 3,
+      // Fail fast instead of leaving a request hanging if the mail server is unreachable.
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 30_000,
     });
   }
 
@@ -47,6 +54,32 @@ export function getEmailProvider(): EmailProvider {
     provider = new ConsoleEmailProvider();
   }
   return provider;
+}
+
+/** Logs a send failure without the message body (it may hold an OTP) or any credentials. */
+export function logEmailFailure(subject: string, err: unknown): void {
+  const e = err as { code?: unknown; responseCode?: unknown; message?: unknown };
+  console.error(
+    `[email] "${subject}" could not be sent:`,
+    String(e?.code ?? ""),
+    String(e?.responseCode ?? ""),
+    String(e?.message ?? err).slice(0, 300),
+  );
+}
+
+/**
+ * For update emails (welcome, profile approved…): the action has already succeeded,
+ * so a mail problem is logged and never turned into an error for the user.
+ */
+export function sendNotification(message: EmailMessage): void {
+  let p: Promise<void>;
+  try {
+    p = getEmailProvider().send(message);
+  } catch (err) {
+    logEmailFailure(message.subject, err);
+    return;
+  }
+  p.catch((err: unknown) => logEmailFailure(message.subject, err));
 }
 
 export type { EmailMessage, EmailProvider };

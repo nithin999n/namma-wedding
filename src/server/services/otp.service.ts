@@ -4,7 +4,7 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
-import { getEmailProvider } from "@/server/providers/email";
+import { getEmailProvider, logEmailFailure } from "@/server/providers/email";
 import { otpEmail } from "@/server/emails/otp-email";
 import type { OtpPurpose } from "@/generated/prisma/enums";
 
@@ -62,7 +62,7 @@ export async function issueOtp(params: {
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
   const now = new Date();
 
-  await db.$transaction([
+  const [, created] = await db.$transaction([
     db.otp.updateMany({
       where: { userId: params.userId, purpose: params.purpose, consumedAt: null },
       data: { consumedAt: now },
@@ -74,18 +74,29 @@ export async function issueOtp(params: {
         codeHash: hashCode(code),
         expiresAt: new Date(now.getTime() + OTP_TTL_MINUTES * 60_000),
       },
+      select: { id: true },
     }),
   ]);
 
-  await getEmailProvider().send(
-    otpEmail({
-      to: params.email,
-      name: params.name,
-      code,
-      kind: params.purpose,
-      expiresInMinutes: OTP_TTL_MINUTES,
-    }),
-  );
+  const message = otpEmail({
+    to: params.email,
+    name: params.name,
+    code,
+    kind: params.purpose,
+    expiresInMinutes: OTP_TTL_MINUTES,
+  });
+  try {
+    await getEmailProvider().send(message);
+  } catch (err) {
+    logEmailFailure(message.subject, err);
+    // The code never reached the member: remove it so the resend cooldown does not block a retry.
+    await db.otp.delete({ where: { id: created.id } }).catch(() => undefined);
+    throw new AppError(
+      ErrorCode.EMAIL_SEND_FAILED,
+      "We could not send the email right now. Please try again in a minute.",
+      503,
+    );
+  }
 }
 
 /** Checks a code against the latest active OTP and consumes it on success. */

@@ -305,6 +305,8 @@ model Profile {
   wizardStep      Int           @default(0) @db.TinyInt // last completed wizard step
   rejectionReason String?       @db.VarChar(500)
   submittedAt     DateTime?
+  /// When the member confirmed the details are true and agreed to the profile being shown to members.
+  consentAt       DateTime?
   reviewedAt      DateTime?
   reviewedById    String?
 

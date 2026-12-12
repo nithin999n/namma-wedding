@@ -18,7 +18,11 @@ const envSchema = z.object({
     z.coerce.number().int().positive().optional(),
   ),
   SMTP_USER: optionalString,
-  SMTP_PASS: optionalString,
+  /** Gmail shows app passwords in groups ("abcd efgh ijkl mnop"); spaces are removed. */
+  SMTP_PASS: z.preprocess(
+    (v) => (typeof v === "string" ? v.replace(/\s+/g, "") || undefined : v),
+    z.string().optional(),
+  ),
   MAIL_FROM: z.string().default("Nammawedding <nammawedding.help@gmail.com>"),
 
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),

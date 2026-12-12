@@ -17,6 +17,8 @@ export const ErrorCode = {
   UNSUPPORTED_MEDIA_TYPE: "UNSUPPORTED_MEDIA_TYPE",
   /** Plans can only be bought once the member's profile is APPROVED. */
   PROFILE_NOT_APPROVED: "PROFILE_NOT_APPROVED",
+  /** The email (e.g. an OTP) could not be sent; safe to retry. */
+  EMAIL_SEND_FAILED: "EMAIL_SEND_FAILED",
   INTERNAL_ERROR: "INTERNAL_ERROR",
 } as const;
 

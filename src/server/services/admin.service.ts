@@ -2,6 +2,8 @@ import "server-only";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
+import { sendNotification } from "@/server/providers/email";
+import { profileApprovedEmail, profileRejectedEmail } from "@/server/emails/notification-emails";
 
 export interface DashboardStats {
   totalMembers: number;
@@ -115,7 +117,7 @@ export async function reviewProfile(params: {
       fields: { reason: "Required when rejecting" },
     });
   }
-  await db.profile.update({
+  const reviewed = await db.profile.update({
     where: { id: params.profileId },
     data: {
       status: params.decision === "APPROVE" ? "APPROVED" : "REJECTED",
@@ -123,7 +125,15 @@ export async function reviewProfile(params: {
       reviewedAt: new Date(),
       reviewedById: params.adminId,
     },
+    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
   });
+
+  const recipient = { to: reviewed.user.email, name: reviewed.firstName, profileCode: reviewed.profileCode };
+  sendNotification(
+    params.decision === "APPROVE"
+      ? profileApprovedEmail(recipient)
+      : profileRejectedEmail({ ...recipient, reason: reason ?? "" }),
+  );
 }
 
 // ─── Recent members and plans (read-only overviews) ─────────

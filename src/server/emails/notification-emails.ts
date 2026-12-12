@@ -1,0 +1,105 @@
+import { business, siteUrl } from "@/lib/site";
+import type { EmailMessage } from "@/server/providers/email/types";
+import { emailButton, emailLayout, escapeHtml, helpText } from "./layout";
+
+interface Recipient {
+  to: string;
+  name: string;
+}
+
+/** Builds the plain-text and HTML parts from the same paragraphs, plus an optional button. */
+function build(params: {
+  recipient: Recipient;
+  subject: string;
+  paragraphs: string[];
+  /** Shown highlighted (e.g. a rejection reason). Plain text; escaped here. */
+  highlight?: string;
+  button?: { label: string; path: string };
+}): EmailMessage {
+  const { recipient, subject, paragraphs, highlight, button } = params;
+  const url = button ? `${siteUrl()}${button.path}` : null;
+
+  const textParts = [`Namaskara ${recipient.name},`, ...paragraphs];
+  if (highlight) textParts.push(highlight);
+  if (button && url) textParts.push(`${button.label}: ${url}`);
+  textParts.push(helpText, "— Team Nammawedding");
+
+  const bodyHtml = [
+    ...paragraphs.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`),
+    highlight
+      ? `<p style="margin:0 0 16px;padding:12px 14px;background:#fbf3e6;border-left:3px solid #b8892e;border-radius:4px">${escapeHtml(highlight).replace(/\n/g, "<br>")}</p>`
+      : "",
+    button && url ? emailButton(button.label, url) : "",
+  ].join("\n          ");
+
+  return {
+    to: recipient.to,
+    subject,
+    text: textParts.join("\n\n"),
+    html: emailLayout({ name: recipient.name, bodyHtml }),
+    replyTo: business.supportEmail,
+  };
+}
+
+/** Sent once the email address is verified and the account is active. */
+export function welcomeEmail(r: Recipient): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Welcome to Nammawedding",
+    paragraphs: [
+      "Your email is verified and your Nammawedding account is now active.",
+      "Next step: complete your profile and submit it for review. Our team checks every profile before it appears in search, so members can trust who they meet.",
+    ],
+    button: { label: "Complete my profile", path: "/account/profile/edit" },
+  });
+}
+
+/** Sent when the member submits (or re-submits after an edit) their profile. */
+export function profileSubmittedEmail(r: Recipient & { profileCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `Profile ${r.profileCode} received for review`,
+    paragraphs: [
+      `Thank you! Your profile ${r.profileCode} has been sent to our team for review.`,
+      "We usually review profiles within 1–2 working days. We will email you as soon as it is approved.",
+    ],
+    button: { label: "View my profile", path: "/account/profile" },
+  });
+}
+
+export function profileApprovedEmail(r: Recipient & { profileCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `Your profile ${r.profileCode} is approved`,
+    paragraphs: [
+      `Good news! Your profile ${r.profileCode} has been approved and is now visible to other members.`,
+      "You can now browse matches and choose a membership plan to see full profiles and contact details.",
+    ],
+    button: { label: "See my matches", path: "/account/matches" },
+  });
+}
+
+export function profileRejectedEmail(r: Recipient & { profileCode: string; reason: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `Your profile ${r.profileCode} needs a few changes`,
+    paragraphs: [
+      `Our team reviewed your profile ${r.profileCode} and it needs a few changes before it can be approved. Reason given by the reviewer:`,
+    ],
+    highlight: r.reason,
+    button: { label: "Update my profile", path: "/account/profile/edit" },
+  });
+}
+
+/** Security notice after a password reset (all devices were signed out). */
+export function passwordChangedEmail(r: Recipient): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding password was changed",
+    paragraphs: [
+      "The password for your Nammawedding account was just changed, and you have been signed out on all devices.",
+      `If this was you, no action is needed. If it was not you, please reset your password right away and contact us at ${business.supportEmail}.`,
+    ],
+    button: { label: "Log in", path: "/login" },
+  });
+}
