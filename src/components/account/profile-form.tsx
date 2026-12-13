@@ -39,7 +39,7 @@ interface SaveResult {
 
 const fieldCls =
   "h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 aria-invalid:border-destructive";
-const selectCls = `${fieldCls} appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23790f28%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_0.75rem_center] bg-no-repeat pr-9`;
+const selectCls = `${fieldCls} select-chevron bg-[length:16px] bg-[right_0.75rem_center] pr-9`;
 
 const SECTIONS = [
   { id: "basic", label: "Basic details" },
@@ -338,7 +338,7 @@ export function ProfileForm({
             </fieldset>
             {(
               [
-                ["religions", "Religion", "e.g. Hindu, Jain"],
+                ["religions", "Religion", "e.g. Hindu, Christian"],
                 ["castes", "Caste", "Any, or e.g. Lingayat, Brahmin"],
                 ["educations", "Education", "e.g. Graduate, Engineer"],
                 ["locations", "Location", "e.g. Bengaluru, Hubballi, Pune"],

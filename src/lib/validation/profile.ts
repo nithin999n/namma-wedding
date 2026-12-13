@@ -52,7 +52,19 @@ export const MOTHER_TONGUES = [
   "Kannada", "Tulu", "Konkani", "Kodava", "Beary", "Telugu", "Marathi", "Tamil", "Malayalam", "Hindi", "Urdu", "Other",
 ] as const;
 
-export const RELIGIONS = ["Hindu", "Jain", "Muslim", "Christian", "Sikh", "Buddhist", "Parsi", "Other", "No religion"] as const;
+/**
+ * The only religion choices on the site: home-page search card, profile wizard, profile form, partner preferences
+ * and (later) member search all read this list, so they always match.
+ */
+export const RELIGIONS = ["Hindu", "Muslim", "Christian", "Other"] as const;
+export type Religion = (typeof RELIGIONS)[number];
+
+/** Maps any stored value onto RELIGIONS: older answers such as "Jain" or "Sikh" become "Other". Blank → null. */
+export function normalizeReligion(value: unknown): Religion | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const v = value.trim().toLowerCase();
+  return RELIGIONS.find((r) => r.toLowerCase() === v) ?? "Other";
+}
 
 export const RASHIS = [
   "Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya", "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena",
@@ -90,7 +102,7 @@ const int = (min: number, max: number, label: string) =>
       .nullable(),
   );
 
-/** Comma-separated text ("Hindu, Jain") or an array → trimmed, de-duplicated list (max 20). */
+/** Comma-separated text ("Hindu, Other") or an array → trimmed, de-duplicated list (max 20). */
 const list = z.preprocess(
   (v) => {
     const raw = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
@@ -107,7 +119,7 @@ export const profileUpdateSchema = z
     heightCm: int(120, 230, "Height"),
     maritalStatus: choice(MARITAL_STATUSES),
     motherTongue: z.string().trim().min(1, "Choose a mother tongue").max(40),
-    religion: text(40),
+    religion: z.preprocess(normalizeReligion, z.enum(RELIGIONS).nullable()),
     caste: text(80),
     subCaste: text(80),
     gothra: text(80),
@@ -153,7 +165,7 @@ export const profileUpdateSchema = z
       heightMinCm: int(120, 230, "Minimum height"),
       heightMaxCm: int(120, 230, "Maximum height"),
       maritalStatuses: z.array(z.enum(MARITAL_STATUSES)).max(MARITAL_STATUSES.length).default([]),
-      religions: list,
+      religions: list.transform((items) => [...new Set(items.map((r) => normalizeReligion(r) ?? "Other"))]),
       castes: list,
       educations: list,
       locations: list,

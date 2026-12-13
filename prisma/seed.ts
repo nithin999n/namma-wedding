@@ -108,7 +108,7 @@ const EDUCATION = ["B.E / B.Tech", "M.Tech", "MBA", "B.Com", "MBBS", "M.Sc", "B.
 const OCCUPATIONS = ["Software Engineer", "Doctor", "Teacher", "Business", "Chartered Accountant", "Bank Officer", "Civil Engineer", "Designer"];
 const RELIGION_CASTE: Array<[string, string | null]> = [
   ["Hindu", "Lingayat"], ["Hindu", "Vokkaliga"], ["Hindu", "Brahmin"], ["Hindu", "Kuruba"], ["Hindu", "Bunt"],
-  ["Jain", null], ["Christian", null], ["Muslim", null],
+  ["Other", null], ["Christian", null], ["Muslim", null],
 ];
 const TONGUES = ["Kannada", "Kannada", "Kannada", "Tulu", "Konkani", "Telugu"];
 const INCOMES: IncomeRange[] = ["L3_TO_5L", "L5_TO_10L", "L10_TO_15L", "L15_TO_25L", "L25_TO_50L"];

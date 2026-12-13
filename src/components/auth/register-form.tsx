@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormField, fieldAria } from "@/components/auth/form-field";
@@ -46,7 +47,7 @@ export function RegisterForm() {
       return;
     }
     setPending(true);
-    const res = await apiPost<{ email: string }>("/auth/register", result.data);
+    const res = await apiPost<{ email: string; message: string }>("/auth/register", result.data);
     setPending(false);
     if (!res.success) {
       setErrors(res.error.fields ?? {});
@@ -54,6 +55,7 @@ export function RegisterForm() {
       return;
     }
     setPendingEmail(res.data.email);
+    toast.success(res.data.message);
     router.push("/verify-email");
   }
 

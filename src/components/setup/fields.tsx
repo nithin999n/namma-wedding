@@ -15,7 +15,7 @@ export const opts = <T extends string>(values: readonly T[], labels?: Record<T, 
 export const inputCls =
   "h-12 w-full rounded-xl border border-input bg-background px-4 text-base text-foreground shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive sm:text-sm";
 
-export const selectCls = `${inputCls} appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23790f28%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:18px] bg-[right_0.9rem_center] bg-no-repeat pr-10`;
+export const selectCls = `${inputCls} select-chevron bg-[length:18px] bg-[right_0.9rem_center] pr-10`;
 
 /** Label + control + error/hint, with the ids the control needs for aria-describedby. */
 export function Field({

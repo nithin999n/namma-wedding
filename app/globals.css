@@ -180,3 +180,11 @@
   @apply font-semibold text-foreground;
 }
 }
+
+/* Native <select> with the brand chevron. Size and position stay per component (bg-[length:…] bg-[right_…]).
+   Kept here because the SVG contains spaces, which an arbitrary Tailwind class cannot hold. */
+@utility select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23790f28' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+}

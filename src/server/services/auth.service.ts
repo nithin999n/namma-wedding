@@ -6,7 +6,8 @@ import { ErrorCode, type PublicUser } from "@/lib/api-types";
 import type { LoginInput, RegisterInput, ResetPasswordInput } from "@/lib/validation/auth";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "@/server/auth/password";
 import { signSession } from "@/server/auth/jwt";
-import { issueOtp, verifyOtp } from "@/server/services/otp.service";
+import { issueOtp, otpCooldownRemaining, verifyOtp } from "@/server/services/otp.service";
+import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { Prisma } from "@/generated/prisma/client";
 import { business } from "@/lib/site";
 import { sendNotification } from "@/server/providers/email";
@@ -55,12 +56,32 @@ const invalidCredentials = () =>
 
 // ─── Register ────────────────────────────────────────────────
 
+export interface RegisterResult {
+  email: string;
+  /** Shown to the member on the verify page. */
+  message: string;
+}
+
 /**
  * Creates the account (PENDING_VERIFICATION) plus a DRAFT profile, then emails an OTP.
- * Re-registering an email that was never verified replaces the earlier details,
- * since nobody has proven ownership of that address yet.
+ *
+ * Registering again with an email that was never verified is treated as "send me my code again",
+ * not as a new attempt: it does not count against the sign-up limit, updates the details (nobody
+ * has proven ownership of the address yet) and never blocks. If a code was sent moments ago, or the
+ * address has had several codes recently, the member is sent to the verify page to use the last one.
  */
-export async function register(input: RegisterInput): Promise<{ email: string }> {
+export async function register(input: RegisterInput, ip: string): Promise<RegisterResult> {
+  const existing = await db.user.findUnique({ where: { email: input.email }, select: { id: true, status: true } });
+
+  if (existing?.status !== "PENDING_VERIFICATION") {
+    await enforceRateLimits([[RateRules.registerIp, ip]]);
+  }
+  if (existing && existing.status !== "PENDING_VERIFICATION") {
+    throw new AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists. Please log in.", 409, {
+      fields: { email: "This email is already registered" },
+    });
+  }
+
   const passwordHash = await hashPassword(input.password);
   const profileData = {
     firstName: input.firstName,
@@ -70,33 +91,40 @@ export async function register(input: RegisterInput): Promise<{ email: string }>
     profileCreatedFor: input.profileCreatedFor,
   };
 
-  const existing = await db.user.findUnique({ where: { email: input.email }, select: { id: true, status: true } });
-  if (existing && existing.status !== "PENDING_VERIFICATION") {
-    throw new AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists. Please log in.", 409, {
-      fields: { email: "This email is already registered" },
-    });
+  if (!existing) {
+    await enforceRateLimits([
+      [RateRules.otpSendEmail, input.email],
+      [RateRules.otpSendIp, ip],
+    ]);
+    const userId = await createUserWithProfile(input.email, passwordHash, profileData);
+    await issueOtp({ userId, email: input.email, name: input.firstName, purpose: "EMAIL_VERIFICATION" });
+    return { email: input.email, message: "We have sent a 6-digit code to your email." };
   }
 
-  let userId: string;
-  if (existing) {
-    await db.user.update({
-      where: { id: existing.id },
-      data: { passwordHash, profile: { update: profileData } },
-    });
-    userId = existing.id;
-  } else {
-    userId = await createUserWithProfile(input.email, passwordHash, profileData);
+  await db.user.update({ where: { id: existing.id }, data: { passwordHash, profile: { update: profileData } } });
+
+  const lastCodeAgo = "We sent a code to this email a moment ago. Enter it below, or tap “Resend code” in a minute.";
+  if ((await otpCooldownRemaining(existing.id, "EMAIL_VERIFICATION")) > 0) {
+    return { email: input.email, message: lastCodeAgo };
   }
-
-  await issueOtp({ userId, email: input.email, name: input.firstName, purpose: "EMAIL_VERIFICATION" }).catch(
-    (err: unknown) => {
-      // A cooldown on re-registration is fine: the earlier code is still valid.
-      if (err instanceof AppError && err.code === ErrorCode.OTP_COOLDOWN) return;
-      throw err;
-    },
-  );
-
-  return { email: input.email };
+  try {
+    await enforceRateLimits([
+      [RateRules.otpSendEmail, input.email],
+      [RateRules.otpSendIp, ip],
+    ]);
+  } catch (err) {
+    if (!(err instanceof AppError) || err.code !== ErrorCode.RATE_LIMITED) throw err;
+    const minutes = Math.max(1, Math.ceil((err.extra.retryAfter ?? 60) / 60));
+    return {
+      email: input.email,
+      message: `This email is already registered and waiting for verification. Use the last code we sent; you can ask for a new one in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    };
+  }
+  await issueOtp({ userId: existing.id, email: input.email, name: input.firstName, purpose: "EMAIL_VERIFICATION" });
+  return {
+    email: input.email,
+    message: "This email is already registered and waiting for verification. We have sent you a new code.",
+  };
 }
 
 async function createUserWithProfile(

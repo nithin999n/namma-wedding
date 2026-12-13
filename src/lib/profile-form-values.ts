@@ -1,5 +1,5 @@
 import type { MyProfile } from "@/server/services/profile.service";
-import type { MARITAL_STATUSES } from "@/lib/validation/profile";
+import { normalizeReligion, type MARITAL_STATUSES } from "@/lib/validation/profile";
 
 type Marital = (typeof MARITAL_STATUSES)[number];
 
@@ -25,7 +25,7 @@ const str = (v: string | number | null | undefined) => (v === null || v === unde
 export function toFormValues(p: MyProfile): ProfileFormValues {
   return {
     firstName: p.firstName, lastName: p.lastName, heightCm: str(p.heightCm), maritalStatus: str(p.maritalStatus),
-    motherTongue: p.motherTongue, religion: str(p.religion), caste: str(p.caste), subCaste: str(p.subCaste), gothra: str(p.gothra),
+    motherTongue: p.motherTongue, religion: normalizeReligion(p.religion) ?? "", caste: str(p.caste), subCaste: str(p.subCaste), gothra: str(p.gothra),
     country: p.country, state: str(p.state), city: str(p.city),
     highestEducation: str(p.highestEducation), educationField: str(p.educationField), occupation: str(p.occupation),
     employer: str(p.employer), annualIncome: str(p.annualIncome),
@@ -38,7 +38,7 @@ export function toFormValues(p: MyProfile): ProfileFormValues {
     partner: {
       ageMin: str(p.partner.ageMin), ageMax: str(p.partner.ageMax), heightMinCm: str(p.partner.heightMinCm),
       heightMaxCm: str(p.partner.heightMaxCm), maritalStatuses: p.partner.maritalStatuses,
-      religions: p.partner.religions.join(", "), castes: p.partner.castes.join(", "),
+      religions: [...new Set(p.partner.religions.map((r) => normalizeReligion(r) ?? "Other"))].join(", "), castes: p.partner.castes.join(", "),
       educations: p.partner.educations.join(", "), locations: p.partner.locations.join(", "), notes: str(p.partner.notes),
     },
   };

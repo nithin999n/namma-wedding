@@ -18,6 +18,7 @@ import { Reveal, RevealGroup, RevealItem } from "@/components/site/reveal";
 import { LogoutTextButton } from "@/components/account/nav";
 import { StatusBadge, formatDate } from "@/components/account/bits";
 import { ReviewActions } from "@/components/admin/review-actions";
+import { ClearRateLimits } from "@/components/admin/clear-rate-limits";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
@@ -219,24 +220,31 @@ async function AdminDashboard() {
             </div>
           </section>
 
-          <section aria-labelledby="plans-title" className="space-y-4">
-            <h2 id="plans-title" className="text-3xl font-semibold">Membership plans</h2>
-            <ul className="divide-y rounded-2xl border bg-card">
-              {plans.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
-                  <div>
-                    <span className="font-semibold">{p.name}</span>
-                    {p.badge ? <span className="ml-2 rounded-full bg-gold/20 px-2 py-0.5 text-xs font-semibold">{p.badge}</span> : null}
-                    {!p.isActive ? <span className="ml-2 text-xs text-muted-foreground">(hidden)</span> : null}
-                    <span className="block text-xs text-muted-foreground">
-                      {formatDuration(p.durationDays)} · {p.contactViewLimit} contacts · {nf.format(p.activeMembers)} active
-                    </span>
-                  </div>
-                  <span className="font-heading text-xl font-semibold">{formatRupees(p.pricePaise)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <div className="space-y-8">
+            <section aria-labelledby="plans-title" className="space-y-4">
+              <h2 id="plans-title" className="text-3xl font-semibold">Membership plans</h2>
+              <ul className="divide-y rounded-2xl border bg-card">
+                {plans.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+                    <div>
+                      <span className="font-semibold">{p.name}</span>
+                      {p.badge ? <span className="ml-2 rounded-full bg-gold/20 px-2 py-0.5 text-xs font-semibold">{p.badge}</span> : null}
+                      {!p.isActive ? <span className="ml-2 text-xs text-muted-foreground">(hidden)</span> : null}
+                      <span className="block text-xs text-muted-foreground">
+                        {formatDuration(p.durationDays)} · {p.contactViewLimit} contacts · {nf.format(p.activeMembers)} active
+                      </span>
+                    </div>
+                    <span className="font-heading text-xl font-semibold">{formatRupees(p.pricePaise)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section aria-labelledby="support-title" className="space-y-4">
+              <h2 id="support-title" className="text-3xl font-semibold">Member support</h2>
+              <ClearRateLimits />
+            </section>
+          </div>
         </div>
       </main>
     </>
