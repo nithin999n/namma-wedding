@@ -6,7 +6,7 @@
 #
 # Installs: Node.js LTS (NodeSource), PM2, MySQL 8, Nginx, Certbot, Git; adds 2 GB swap;
 # firewall allows only SSH (22), HTTP (80) and HTTPS (443); creates the app user and folders;
-# installs the daily MySQL backup (kept 7 days).
+# installs the daily backup of the database and member photos (kept 7 days).
 set -euo pipefail
 
 # Node 22 = the version the app is developed and tested on (LTS until April 2027).
@@ -17,6 +17,7 @@ APP_USER="nammawedding"
 APP_ROOT="/var/www/nammawedding"            # code: releases/, current -> releases/<id>, shared/.env, logs/
 UPLOAD_DIR="/var/lib/nammawedding/uploads"  # member photos: outside the code, so deploys never touch them
 BACKUP_DIR="/var/backups/nammawedding/mysql"
+PHOTO_BACKUP_DIR="/var/backups/nammawedding/photos"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ $EUID -ne 0 ]]; then
@@ -29,7 +30,7 @@ step() { printf '\n\033[1;33m▶ %s\033[0m\n' "$*"; }
 step "System updates"
 apt-get update -y
 apt-get upgrade -y
-apt-get install -y ca-certificates curl gnupg git ufw unattended-upgrades
+apt-get install -y ca-certificates curl gnupg git ufw unattended-upgrades rsync
 timedatectl set-timezone Asia/Kolkata
 
 step "2 GB swap (helps 'next build' on a 2 GB server)"
@@ -99,11 +100,11 @@ step "PM2 starts the app on boot (as ${APP_USER})"
 pm2 startup systemd -u "$APP_USER" --hp "$APP_ROOT" >/dev/null
 sudo -iu "$APP_USER" pm2 install pm2-logrotate >/dev/null 2>&1 || true
 
-step "Daily MySQL backup at 02:30 IST, kept 7 days → ${BACKUP_DIR}"
-install -d -m 700 "$BACKUP_DIR"
+step "Daily backup at 02:30 IST, kept 7 days → ${BACKUP_DIR} (database) and ${PHOTO_BACKUP_DIR} (photos)"
+install -d -m 700 "$BACKUP_DIR" "$PHOTO_BACKUP_DIR"
 install -m 755 "$SCRIPT_DIR/backup-mysql.sh" /usr/local/sbin/nammawedding-backup-mysql
 cat > /etc/cron.d/nammawedding-mysql-backup <<'EOF'
-# Daily MySQL backup of namma_wedding (see deploy/backup-mysql.sh). Times are server time (IST).
+# Daily backup of the namma_wedding database and member photos (see deploy/backup-mysql.sh). Server time (IST).
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 2 * * * root /usr/local/sbin/nammawedding-backup-mysql >> /var/log/nammawedding-backup.log 2>&1

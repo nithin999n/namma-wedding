@@ -19,6 +19,7 @@ Replace these placeholders wherever they appear:
 | Settings and secrets | `/var/www/nammawedding/shared/.env` (only the app user can read it) |
 | Member photos (uploads) | `/var/lib/nammawedding/uploads`, **outside the code**, so deploys never delete them |
 | Database backups | `/var/backups/nammawedding/mysql` (daily at 02:30, last 7 days) |
+| Photo backups | `/var/backups/nammawedding/photos`, one dated folder per day (same run, last 7 days). Photos already in the previous day's folder are hard links, so each day only adds the new photos' size. |
 | App logs | `/var/www/nammawedding/logs`, or `pm2 logs` |
 | Nginx site | `/etc/nginx/sites-available/nammawedding.conf` |
 
@@ -229,12 +230,14 @@ sudo nginx -t && sudo systemctl reload nginx
 - http://nammawedding.com and https://www.nammawedding.com both end up at https://nammawedding.com.
 - Register a test account: the OTP email arrives (check Spam the first time).
 - Log in as admin → you land on `/admin`.
-- Backups: `sudo /usr/local/sbin/nammawedding-backup-mysql` then `sudo ls -lh /var/backups/nammawedding/mysql`.
+- Backups: `sudo /usr/local/sbin/nammawedding-backup-mysql`. It prints one line for the database and one for
+  the photos. Then check `sudo ls -lh /var/backups/nammawedding/mysql` and `sudo ls /var/backups/nammawedding/photos`.
+  The nightly runs log to `/var/log/nammawedding-backup.log`.
 - Reboot test: `sudo reboot`, wait a minute, and the site comes back by itself (PM2 starts on boot).
 
 **Recommended:** in Lightsail, instance → **Snapshots** → turn on **Automatic snapshots** (daily copy of the
-whole disk, including photos and the backup folder). The MySQL backups are on the same disk, so also
-download one now and then: `scp -i C:\keys\nammawedding.pem ubuntu@SERVER_IP:/tmp/x.sql.gz .` after
+whole disk, including photos and the backup folder). The database and photo backups are on the same disk
+as the site, so a lost server loses them too: keep automatic snapshots on, and download a database backup now and then: `scp -i C:\keys\nammawedding.pem ubuntu@SERVER_IP:/tmp/x.sql.gz .` after
 `sudo cp /var/backups/nammawedding/mysql/<latest>.sql.gz /tmp/x.sql.gz && sudo chmod 644 /tmp/x.sql.gz`
 (delete `/tmp/x.sql.gz` afterwards).
 
@@ -265,18 +268,25 @@ are not undone.
 `sudo -iu nammawedding bin/update.sh` (values such as `APP_URL` are baked in at build time, so redeploy
 rather than just restarting).
 
-**Restore a backup** (overwrites the current data):
+**Restore a backup** (overwrites the current data). Use the database file and the photo folder from the
+**same night** (same date and time in their names), so photos and the database match:
 
 ```bash
-sudo ls /var/backups/nammawedding/mysql
+sudo ls /var/backups/nammawedding/mysql /var/backups/nammawedding/photos
 gunzip -c /var/backups/nammawedding/mysql/<file>.sql.gz | sudo mysql namma_wedding
+# Photos: make the uploads folder exactly like the snapshot (the trailing slashes matter)
+sudo rsync -a --delete /var/backups/nammawedding/photos/<same date_time>/ /var/lib/nammawedding/uploads/
+sudo chown -R nammawedding:nammawedding /var/lib/nammawedding/uploads
 sudo -iu nammawedding pm2 restart nammawedding
 ```
+
+To get back just one member's photos, restoring the database alone is not needed: copy the files named in their
+`Photo` rows (`storageKey` + `.lg.webp` / `.th.webp`) from a snapshot into the same place under `uploads/`.
 
 **Change the database password:** `sudo bash ~/deploy/create-database.sh --rotate`, then redeploy.
 
 **Updated deploy files** (`setup-server.sh`, `backup-mysql.sh`): copy the `deploy` folder again (step 6) and
-re-run `sudo bash ~/deploy/setup-server.sh`. `update.sh` refreshes itself on every deploy. `nginx.conf`
+re-run `sudo bash ~/deploy/setup-server.sh`. Your server needs this once to start backing up photos (added 13 December 2026). `update.sh` refreshes itself on every deploy. `nginx.conf`
 changes: repeat step 11.
 
 ## Troubleshooting
