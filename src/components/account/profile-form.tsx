@@ -21,7 +21,6 @@ import {
   MARITAL_STATUSES,
   MOTHER_TONGUES,
   NAKSHATRAS,
-  PHOTO_VISIBILITY,
   RASHIS,
   RELIGIONS,
   STATES,
@@ -150,7 +149,7 @@ export function ProfileForm({
   async function save() {
     setSaving(true);
     setErrors({});
-    const res = await apiRequest<SaveResult>("/me/profile", { method: "PATCH", body: v });
+    const res = await apiRequest<SaveResult>("/me/profile", { method: "PATCH", body: { ...v, photoVisibility: undefined } });
     setSaving(false);
     if (!res.success) {
       setErrors(res.error.fields ?? {});
@@ -294,9 +293,6 @@ export function ProfileForm({
               />
             </Field>
             <p className="mt-1.5 text-xs text-muted-foreground">Shown only to paid members who unlock your contact details.</p>
-          </div>
-          <div className="mt-6 max-w-sm">
-            {select("photoVisibility", "Who can see my photos", opts(PHOTO_VISIBILITY, LABELS.photoVisibility), { placeholder: "Choose" })}
           </div>
         </section>
 

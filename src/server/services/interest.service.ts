@@ -3,7 +3,7 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { requireActiveSubscription } from "@/server/services/membership.service";
-import { getViewer, toCard, visibleTo, type ProfileCard } from "@/server/services/search.service";
+import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard } from "@/server/services/search.service";
 import { sendNotification } from "@/server/providers/email";
 import { interestAcceptedEmail, interestReceivedEmail } from "@/server/emails/notification-emails";
 import { Prisma } from "@/generated/prisma/client";
@@ -112,14 +112,8 @@ export interface InterestLists {
 /** Interests the member received and sent, newest first. */
 export async function listInterests(userId: string): Promise<InterestLists> {
   const viewer = await getViewer(userId);
-  const cardSelect = {
-    profileCode: true,
-    firstName: true,
-    dateOfBirth: true,
-    city: true,
-    state: true,
-    religion: true,
-    motherTongue: true,
+  const select = {
+    ...cardSelect,
     status: true,
     gender: true,
     user: { select: { status: true } },
@@ -129,19 +123,19 @@ export async function listInterests(userId: string): Promise<InterestLists> {
       where: { receiverId: userId, status: { not: "WITHDRAWN" } },
       orderBy: { createdAt: "desc" },
       take: 100,
-      select: { id: true, status: true, message: true, createdAt: true, sender: { select: { profile: { select: cardSelect } } } },
+      select: { id: true, status: true, message: true, createdAt: true, sender: { select: { profile: { select } } } },
     }),
     db.interest.findMany({
       where: { senderId: userId, status: { not: "WITHDRAWN" } },
       orderBy: { createdAt: "desc" },
       take: 100,
-      select: { id: true, status: true, message: true, createdAt: true, receiver: { select: { profile: { select: cardSelect } } } },
+      select: { id: true, status: true, message: true, createdAt: true, receiver: { select: { profile: { select } } } },
     }),
   ]);
 
   // Same visibility rule as search: only approved, active, opposite-gender profiles are shown.
-  const show = (p: Prisma.ProfileGetPayload<{ select: typeof cardSelect }> | null) =>
-    p && p.status === "APPROVED" && p.gender !== viewer.gender && p.user.status === "ACTIVE" ? toCard(p) : null;
+  const show = (p: Prisma.ProfileGetPayload<{ select: typeof select }> | null) =>
+    p && p.status === "APPROVED" && p.gender !== viewer.gender && p.user.status === "ACTIVE" ? toCard(p, viewer.isPaid) : null;
 
   return {
     received: received.map((i) => ({ id: i.id, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.sender.profile) })),

@@ -12,6 +12,9 @@ import { LABELS } from "@/lib/validation/profile";
 import { ageFrom, cmToFeet } from "@/lib/profile-format";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { getMemberOverview, type MyProfile } from "@/server/services/profile.service";
+import { listMyPhotos } from "@/server/services/photo.service";
+import { PhotoManager } from "@/components/account/photo-manager";
+import { OwnPhoto } from "@/components/account/own-photo";
 
 export const metadata: Metadata = { title: "My profile" };
 
@@ -105,8 +108,8 @@ function sections(p: MyProfile): Array<{ id: string; title: string; rows: Row[];
 
 async function ProfileView() {
   const auth = await requireMemberPage();
-  const o = await getMemberOverview(auth.id);
-  if (!o) {
+  const [o, photos] = await Promise.all([getMemberOverview(auth.id), listMyPhotos(auth.id).catch(() => null)]);
+  if (!o || !photos) {
     return (
       <EmptyState
         icon={UserRoundIcon}
@@ -123,7 +126,7 @@ async function ProfileView() {
     <div className="space-y-6">
       <Reveal className="flex flex-col gap-6 rounded-3xl border bg-card p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
         <div className="flex items-center gap-5">
-          <CompletenessRing percent={o.completeness.percent} size={96} tone="dark" compact />
+          <OwnPhoto photos={photos.photos} name={p.firstName} className="size-24 shrink-0 rounded-2xl" />
           <div className="space-y-2">
             <h1 className="text-4xl font-semibold">
               {p.firstName} {p.lastName}
@@ -133,6 +136,10 @@ async function ProfileView() {
                 {p.profileCode}
               </span>
               <StatusBadge status={p.status} />
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <CompletenessRing percent={o.completeness.percent} size={28} tone="dark" compact hideLabel />
+                {o.completeness.percent}% complete
+              </span>
             </div>
           </div>
         </div>
@@ -171,6 +178,8 @@ async function ProfileView() {
           <span className="text-muted-foreground italic">Not added yet</span> below, then submit your profile for review.
         </div>
       ) : null}
+
+      <PhotoManager initial={photos} />
 
       <section aria-labelledby="about-title" className="rounded-2xl border bg-card p-6 sm:p-8">
         <h2 id="about-title" className="text-2xl font-semibold">About me</h2>

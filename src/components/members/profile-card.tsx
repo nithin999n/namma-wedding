@@ -9,7 +9,7 @@ export function ProfileCard({ p, footer }: { p: Card; footer?: React.ReactNode }
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-gold/60 hover:shadow-[0_18px_40px_-28px_rgba(42,26,20,0.45)]">
       <Link href={`/profile/${p.profileCode}`} className="flex flex-1 flex-col outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        <ProfilePhoto name={p.firstName} />
+        <ProfilePhoto name={p.firstName} photo={p.photo} />
         <div className="flex flex-1 flex-col gap-1.5 p-4">
           <div>
             {/* A long name shortens, but the age always stays visible. */}

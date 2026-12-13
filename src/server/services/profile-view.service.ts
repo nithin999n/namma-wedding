@@ -3,7 +3,8 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { getActiveSubscription, type ActiveSubscription } from "@/server/services/membership.service";
-import { getViewer, toCard, visibleTo, type ProfileCard, type Viewer } from "@/server/services/search.service";
+import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard, type Viewer } from "@/server/services/search.service";
+import { approvedPhotosOrder } from "@/server/photos/refs";
 import { Prisma } from "@/generated/prisma/client";
 
 /**
@@ -67,6 +68,8 @@ export interface InterestState {
 
 export interface ProfileView {
   card: ProfileCard;
+  /** Every approved photo the viewer may see, main photo first. Empty when none, or when they are for paid members only. */
+  photoIds: string[];
   /** Null for free viewers: locked sections are drawn without any data. */
   details: PaidDetails | null;
   contact: ContactState;
@@ -78,17 +81,7 @@ export interface ProfileView {
 async function findVisible(viewer: Viewer, profileCode: string) {
   const row = await db.profile.findFirst({
     where: { AND: [visibleTo(viewer), { profileCode: profileCode.toUpperCase() }] },
-    select: {
-      id: true,
-      userId: true,
-      profileCode: true,
-      firstName: true,
-      dateOfBirth: true,
-      city: true,
-      state: true,
-      religion: true,
-      motherTongue: true,
-    },
+    select: { id: true, userId: true, ...cardSelect },
   });
   if (!row) throw new AppError(ErrorCode.NOT_FOUND, "This profile is not available.", 404);
   return row;
@@ -146,8 +139,15 @@ export async function getProfileView(userId: string, profileCode: string): Promi
     contact = s === "REVEAL" ? { state: "REVEALED", contact: await contactFor(target.userId) } : s;
   }
 
+  const card = toCard(target, viewer.isPaid);
+  const photoIds =
+    card.photo.kind === "PHOTO"
+      ? (await db.photo.findMany({ where: { profileId: target.id, status: "APPROVED" }, orderBy: [...approvedPhotosOrder], select: { id: true } })).map((x) => x.id)
+      : [];
+
   return {
-    card: toCard(target),
+    card,
+    photoIds,
     details,
     contact,
     interest,

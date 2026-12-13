@@ -85,7 +85,7 @@ const filled = (...values: unknown[]) => values.every((v) => v !== null && v !==
 
 /**
  * Sections a profile needs before review. Horoscope and photos are optional
- * (photos are added from the profile page once photo upload is enabled).
+ * (photos are added and reviewed separately, from the Photos section).
  */
 export function profileCompleteness(p: MyProfile): Completeness {
   const sections: ProfileSection[] = [

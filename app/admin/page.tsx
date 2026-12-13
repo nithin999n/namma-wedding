@@ -19,6 +19,8 @@ import { LogoutTextButton } from "@/components/account/nav";
 import { StatusBadge, formatDate } from "@/components/account/bits";
 import { ReviewActions } from "@/components/admin/review-actions";
 import { ClearRateLimits } from "@/components/admin/clear-rate-limits";
+import { AdminPhoto } from "@/components/admin/admin-photo";
+import { listPendingPhotos, type PendingPhoto } from "@/server/services/photo.service";
 import { MembershipsTable, PaymentsTable } from "@/components/admin/payment-tables";
 import { listActiveMembershipsForAdmin, listPaymentsForAdmin } from "@/server/services/payment.service";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
@@ -62,27 +64,70 @@ function QueueCard({ p }: { p: PendingProfile }) {
   const place = [p.city, p.state].filter(Boolean).join(", ");
   return (
     <article className="flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
-      <div className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-2xl font-semibold">{p.fullName}</h3>
-          <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">{p.profileCode}</span>
+      <div className="flex min-w-0 gap-4">
+        <AdminPhoto id={p.photoId} alt={`Main photo of ${p.fullName}`} className="aspect-[4/5] w-20 rounded-xl sm:w-24" />
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-2xl font-semibold">{p.fullName}</h3>
+            <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">{p.profileCode}</span>
+          </div>
+          <p className="text-sm text-foreground/80">
+            {p.gender === "FEMALE" ? "Bride" : "Groom"}, {p.age} · {p.motherTongue}
+            {p.religion ? ` · ${p.religion}` : ""}
+            {place ? ` · ${place}` : ""}
+          </p>
+          <p className="text-sm text-foreground/80">
+            {[p.highestEducation, p.occupation].filter(Boolean).join(" · ") || "Education and occupation not given"}
+          </p>
+          {p.aboutMe ? <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">“{p.aboutMe}”</p> : null}
+          <p className="text-xs text-muted-foreground">
+            Created by: {PROFILE_CREATED_FOR_LABELS[p.createdFor as keyof typeof PROFILE_CREATED_FOR_LABELS] ?? p.createdFor} ·{" "}
+            {p.email} · Submitted {p.submittedAt ? formatDate(p.submittedAt) : "—"}
+          </p>
         </div>
-        <p className="text-sm text-foreground/80">
-          {p.gender === "FEMALE" ? "Bride" : "Groom"}, {p.age} · {p.motherTongue}
-          {p.religion ? ` · ${p.religion}` : ""}
-          {place ? ` · ${place}` : ""}
-        </p>
-        <p className="text-sm text-foreground/80">
-          {[p.highestEducation, p.occupation].filter(Boolean).join(" · ") || "Education and occupation not given"}
-        </p>
-        {p.aboutMe ? <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">“{p.aboutMe}”</p> : null}
-        <p className="text-xs text-muted-foreground">
-          Created by: {PROFILE_CREATED_FOR_LABELS[p.createdFor as keyof typeof PROFILE_CREATED_FOR_LABELS] ?? p.createdFor} ·{" "}
-          {p.email} · Submitted {p.submittedAt ? formatDate(p.submittedAt) : "—"}
-        </p>
       </div>
       <div className="shrink-0 lg:w-80">
-        <ReviewActions profileId={p.id} name={p.fullName} />
+        <ReviewActions
+          endpoint={`/admin/profiles/${p.id}/review`}
+          id={p.id}
+          approvedMessage={`${p.fullName}'s profile is approved and now live.`}
+          rejectedMessage={`${p.fullName}'s profile was sent back with your note.`}
+        />
+      </div>
+    </article>
+  );
+}
+
+function PhotoQueueCard({ p }: { p: PendingPhoto }) {
+  return (
+    <article className="flex flex-col overflow-hidden rounded-2xl border bg-card">
+      <AdminPhoto id={p.id} size="lg" alt={`New photo from ${p.fullName}`} className="aspect-[4/5] w-full" sizes="(min-width: 1280px) 300px, (min-width: 640px) 45vw, 100vw" />
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-semibold">{p.fullName}</h3>
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.7rem] font-semibold text-primary">{p.profileCode}</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {p.gender === "FEMALE" ? "Bride" : "Groom"} · {p.email}
+          </p>
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              Profile <StatusBadge status={p.profileStatus} />
+            </span>
+            {p.isPrimary ? <span className="font-semibold text-primary">Main photo</span> : null}
+            <span>Added {formatDate(p.createdAt)}</span>
+          </p>
+        </div>
+        <div className="mt-auto">
+          <ReviewActions
+            endpoint={`/admin/photos/${p.id}/review`}
+            id={p.id}
+            approvedMessage={`Photo approved. Members can now see it on ${p.fullName}'s profile.`}
+            rejectedMessage="Photo rejected. The member was emailed your reason."
+            placeholder="e.g. Your face is not clearly visible. Please add a recent photo of just you."
+          />
+        </div>
       </div>
     </article>
   );
@@ -90,9 +135,10 @@ function QueueCard({ p }: { p: PendingProfile }) {
 
 async function AdminDashboard() {
   const auth = await requireAdminPage();
-  const [s, queue, members, plans, payments, memberships] = await Promise.all([
+  const [s, queue, photoQueue, members, plans, payments, memberships] = await Promise.all([
     getDashboardStats(),
     listPendingProfiles(20),
+    listPendingPhotos(30),
     listRecentMembers(8),
     listPlansForAdmin(),
     listPaymentsForAdmin(50),
@@ -129,12 +175,20 @@ async function AdminDashboard() {
                   : "No profiles are waiting for review."}
               </p>
             </div>
-            <a
-              href="#review"
-              className="inline-flex h-11 items-center rounded-full bg-gold px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-gold-soft"
-            >
-              Go to review queue
-            </a>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="#review"
+                className="inline-flex h-11 items-center rounded-full bg-gold px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-gold-soft"
+              >
+                Go to review queue
+              </a>
+              <a
+                href="#photos"
+                className="inline-flex h-11 items-center rounded-full bg-white/10 px-6 text-sm font-semibold text-primary-foreground ring-1 ring-white/25 transition-colors hover:bg-white/20"
+              >
+                Photos ({nf.format(s.pendingPhotos)})
+              </a>
+            </div>
           </div>
         </Reveal>
 
@@ -186,6 +240,33 @@ async function AdminDashboard() {
           )}
         </section>
 
+        <section id="photos" aria-labelledby="photos-title" className="scroll-mt-24 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="photos-title" className="text-3xl font-semibold">Photo review queue</h2>
+              <p className="text-sm text-muted-foreground">
+                Oldest first. Members only see someone&apos;s photo after you approve it. Rejected photos stay hidden and the member is emailed your reason.
+              </p>
+            </div>
+            <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold text-primary">{nf.format(s.pendingPhotos)} waiting</span>
+          </div>
+          {photoQueue.length ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {photoQueue.map((p) => (
+                <PhotoQueueCard key={p.id} p={p} />
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-10 text-center">
+              <span className="flex size-12 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40">
+                <ImageIcon className="size-5" aria-hidden="true" />
+              </span>
+              <h3 className="mt-3 text-xl font-semibold">No photos waiting</h3>
+              <p className="mt-1 text-sm text-muted-foreground">New photos appear here as soon as members add them.</p>
+            </div>
+          )}
+        </section>
+
         <div className="grid gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <section aria-labelledby="members-title" className="space-y-4">
             <h2 id="members-title" className="text-3xl font-semibold">Newest members</h2>
@@ -203,8 +284,13 @@ async function AdminDashboard() {
                   {members.map((m) => (
                     <tr key={m.id} className="border-b last:border-0">
                       <td className="px-4 py-3">
-                        <span className="block font-medium">{m.name ?? "—"}</span>
-                        <span className="block text-xs text-muted-foreground">{m.email}</span>
+                        <div className="flex items-center gap-3">
+                          <AdminPhoto id={m.photoId} alt={m.name ? `Photo of ${m.name}` : "Member photo"} className="size-10 rounded-full" sizes="40px" />
+                          <div className="min-w-0">
+                            <span className="block font-medium">{m.name ?? "—"}</span>
+                            <span className="block text-xs text-muted-foreground">{m.email}</span>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         {m.profileStatus ? <StatusBadge status={m.profileStatus} /> : "—"}

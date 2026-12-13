@@ -35,6 +35,8 @@ export const RateRules = {
   otpVerifyIp: { name: "otp-verify:ip", subject: "ip", limit: 100, windowSeconds: 15 * 60, message: VERIFY_MESSAGE },
   loginEmail: { name: "login:email", subject: "email", limit: 10, windowSeconds: 15 * 60, message: LOGIN_MESSAGE },
   loginIp: { name: "login:ip", subject: "ip", limit: 30, windowSeconds: 15 * 60, message: LOGIN_MESSAGE },
+  /** Photo uploads per member (keyed on their email, so /admin can clear it). Generous: 6 photos, plus retries. */
+  photoUploadEmail: { name: "photo-upload:email", subject: "email", limit: 40, windowSeconds: 60 * 60, message: "You have uploaded many photos in a short time." },
 } satisfies Record<string, RateRule>;
 
 const bucketKey = (rule: RateRule, subject: string) => `${rule.name}:${subject.toLowerCase()}`.slice(0, 191);

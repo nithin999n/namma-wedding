@@ -22,6 +22,8 @@ import { EmptyState, StatusBadge, formatDate } from "@/components/account/bits";
 import { LogoutQuickLink } from "@/components/account/logout-quick-link";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { getMemberOverview, type MemberOverview } from "@/server/services/profile.service";
+import { listMyPhotos, type MyPhoto } from "@/server/services/photo.service";
+import { OwnPhoto } from "@/components/account/own-photo";
 import { matchesEmptyState } from "@/components/account/member-states";
 
 export const metadata: Metadata = { title: "My account" };
@@ -33,7 +35,7 @@ const STATUS_LINE: Record<MemberOverview["profile"]["status"], string> = {
   REJECTED: "Your profile needs a few changes before it can go live. See the note on your profile page.",
 };
 
-function WelcomeCard({ o }: { o: MemberOverview }) {
+function WelcomeCard({ o, photos }: { o: MemberOverview; photos: MyPhoto[] }) {
   const { profile, completeness } = o;
   const cta =
     profile.status === "DRAFT" || profile.status === "REJECTED"
@@ -52,7 +54,10 @@ function WelcomeCard({ o }: { o: MemberOverview }) {
           <p lang="kn" className="font-heading text-lg text-gold-soft">
             ನಮಸ್ಕಾರ
           </p>
-          <h1 className="text-4xl leading-tight font-semibold sm:text-5xl">Namaskara, {o.firstName}!</h1>
+          <div className="flex items-center gap-4">
+            <OwnPhoto photos={photos} name={o.firstName} tone="light" className="size-20 shrink-0 rounded-2xl sm:size-24" />
+            <h1 className="text-4xl leading-tight font-semibold sm:text-5xl">Namaskara, {o.firstName}!</h1>
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-[0.12em] text-gold-soft ring-1 ring-white/15">
               Profile ID · {profile.profileCode}
@@ -209,7 +214,7 @@ function QuickLinks() {
 
 async function Dashboard() {
   const auth = await requireMemberPage();
-  const o = await getMemberOverview(auth.id);
+  const [o, myPhotos] = await Promise.all([getMemberOverview(auth.id), listMyPhotos(auth.id).catch(() => null)]);
   if (!o) {
     return (
       <EmptyState
@@ -223,7 +228,7 @@ async function Dashboard() {
   const matches = matchesEmptyState(o);
   return (
     <div className="space-y-8">
-      <WelcomeCard o={o} />
+      <WelcomeCard o={o} photos={myPhotos?.photos ?? []} />
       <RevealGroup className="grid gap-5 md:grid-cols-2">
         <RevealItem>
           <MembershipCard o={o} />

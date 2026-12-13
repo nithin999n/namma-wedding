@@ -1,6 +1,10 @@
 # Testing free vs paid members
 
-Step-by-step checks for search, profile privacy, checkout, contact views, interests and the admin tables.
+Step-by-step checks for search, profile privacy, checkout, contact views, interests, photos and the admin tables.
+
+**Automated tests:**
+- `npm test` runs the photo processing and storage checks. No server is needed.
+- `npm run test:e2e:photos` runs the full photo flow against a running local app. Set `BASE_URL` if it isn't on port 3000. It uses and resets the demo members, so it refuses to run against the live site.
 Payments use the **test gateway**: no money moves, and every receipt says "Test payment".
 
 ## Setup
@@ -119,11 +123,72 @@ Log in as the admin and open **/admin**.
 2. A **blocked** member cannot log in, and their profile disappears from search.
 3. A member can never open another member's receipt (`/checkout/<order id>`). They get *not found*.
 
+## 9. Photos
+
+Use a phone for the camera steps and a computer for drag-and-drop.
+
+**Upload (test01, My profile → Photos)**
+
+1. Click **Add photos** and choose a JPG.
+   - It shows upload progress, then appears with **Awaiting approval**.
+   - The first photo is the **Main photo**.
+2. Drag 2 or 3 photos from your computer onto the Photos box. Each uploads in turn.
+3. On a phone, **Take a photo** opens the camera. An iPhone photo (HEIC) works too.
+4. These are refused with a clear message:
+   - a file over 5 MB
+   - a GIF or PDF
+   - a text file renamed to `.jpg` (the server checks the real contents, not the name)
+   - a tiny image under 300 × 300 pixels
+5. After 6 photos, the **Add** box disappears. A 7th upload is refused.
+
+**Arrange**
+
+1. Use **Move earlier** and **Move later**, or drag a photo onto another, to change the order. The order stays after a refresh.
+2. Tap the star on another photo to make it the **Main photo**.
+3. Delete the main photo. The next one becomes the main photo.
+
+**Review (admin, /admin → Photo review queue)**
+
+1. New photos appear here, oldest first.
+2. **Approve** one.
+   - test02 (a man) now sees it on Ananya's search card and profile page.
+   - test03 (a woman) never sees it.
+3. **Reject** one with a reason.
+   - test01 sees **Not approved** with the reason under the photo.
+   - test01 gets an email titled "One of your photos was not approved".
+   - Other members never see the photo.
+4. Photos waiting for approval are never shown to other members. Search shows the initial placeholder until one is approved.
+
+**Privacy**
+
+1. test01 → Photos → **Paid members only**. The profile does *not* go back for review.
+2. test02 as a **free** member:
+   - Search and the profile show a blurred lock panel, "Photos for paid members", with **Upgrade to see photos**.
+   - View page source: no photo address appears at all.
+3. test02 buys a plan. The photos appear.
+4. Switch back to **All members**.
+
+**Photos can't be opened by guessing links**
+
+1. Copy a photo's address (`/api/v1/photos/<id>/lg`) and open it in a private window. The answer is *log in* (401).
+2. Open it as a same-gender member, or before approval. The answer is *not found*.
+3. Only `lg` (1200 px) and `th` (400 px) exist. The original upload is never stored, so it can't be served.
+4. Download a served photo and check its properties. It's a WebP with no camera details and no GPS location.
+
+**Where photos appear**
+
+- the member's own dashboard and My profile (with "Awaiting approval" while pending)
+- search and matches cards, and the profile page gallery
+- the admin review queues and the Newest members table
+
 ## Clean up after testing locally
 
 Delete the test data for the demo members in the database. **Never** run this on the live server with real members.
 
+Photos: delete them from **My profile → Photos**, which also removes the files. Or delete the rows below and empty `storage/uploads/`.
+
 ```sql
+DELETE ph FROM Photo ph JOIN Profile p ON p.id = ph.profileId JOIN User u ON u.id = p.userId WHERE u.email LIKE '%@example.test';
 DELETE cv FROM ContactView cv JOIN User u ON u.id = cv.viewerId WHERE u.email LIKE '%@example.test';
 DELETE i FROM Interest i JOIN User u ON u.id = i.senderId WHERE u.email LIKE '%@example.test';
 DELETE s FROM Subscription s JOIN User u ON u.id = s.userId WHERE u.email LIKE '%@example.test';

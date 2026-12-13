@@ -174,7 +174,8 @@ export const profileUpdateSchema = z
       .preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().max(20).nullable().optional())
       .refine((v) => v == null || normalizeIndianMobile(v) !== null, "Enter a 10-digit Indian mobile number")
       .transform((v) => (v == null ? v : normalizeIndianMobile(v))),
-    photoVisibility: z.enum(PHOTO_VISIBILITY).default("ALL_MEMBERS"),
+    /** Missing = unchanged. The setup wizard sends it; afterwards it is changed from the Photos section. */
+    photoVisibility: z.enum(PHOTO_VISIBILITY).optional(),
 
     partner: z.object({
       ageMin: int(18, 80, "Minimum age"),

@@ -6,6 +6,9 @@ import { ErrorCode } from "@/lib/api-types";
 import { ageFrom } from "@/lib/profile-format";
 import { MARITAL_STATUSES, RELIGIONS, normalizeReligion } from "@/lib/validation/profile";
 import { PAGE_SIZE, type SearchFilters } from "@/lib/validation/search";
+import type { PhotoRef } from "@/lib/photo-rules";
+import { coverPhotoSelect, photoRef } from "@/server/photos/refs";
+import { getActiveSubscription } from "@/server/services/membership.service";
 import type { Gender, Prisma } from "@/generated/prisma/client";
 
 /**
@@ -20,6 +23,8 @@ export interface ProfileCard {
   state: string | null;
   religion: string | null;
   motherTongue: string;
+  /** The main approved photo, a "paid members only" placeholder, or none. */
+  photo: PhotoRef;
 }
 
 export interface ProfilePage {
@@ -35,14 +40,19 @@ export interface Viewer {
   profileId: string;
   gender: Gender;
   profileStatus: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  /** Has an active paid membership (decides "paid members only" photos). */
+  isPaid: boolean;
 }
 
 export async function getViewer(userId: string): Promise<Viewer> {
-  const profile = await db.profile.findUnique({ where: { userId }, select: { id: true, gender: true, status: true } });
+  const [profile, sub] = await Promise.all([
+    db.profile.findUnique({ where: { userId }, select: { id: true, gender: true, status: true } }),
+    getActiveSubscription(userId),
+  ]);
   if (!profile) {
     throw new AppError(ErrorCode.NOT_FOUND, "You need a matrimony profile to browse members.", 404);
   }
-  return { userId, profileId: profile.id, gender: profile.gender, profileStatus: profile.status };
+  return { userId, profileId: profile.id, gender: profile.gender, profileStatus: profile.status, isPaid: sub !== null };
 }
 
 const opposite = (g: Gender): Gender => (g === "MALE" ? "FEMALE" : "MALE");
@@ -55,7 +65,8 @@ export function visibleTo(viewer: Viewer): Prisma.ProfileWhereInput {
   return { status: "APPROVED", gender: opposite(viewer.gender), user: { status: "ACTIVE" }, userId: { not: viewer.userId } };
 }
 
-const cardSelect = {
+export const cardSelect = {
+  ...coverPhotoSelect,
   profileCode: true,
   firstName: true,
   dateOfBirth: true,
@@ -67,7 +78,7 @@ const cardSelect = {
 
 type CardRow = Prisma.ProfileGetPayload<{ select: typeof cardSelect }>;
 
-export function toCard(r: CardRow, today = new Date()): ProfileCard {
+export function toCard(r: CardRow, viewerIsPaid: boolean, today = new Date()): ProfileCard {
   return {
     profileCode: r.profileCode,
     firstName: r.firstName,
@@ -76,6 +87,7 @@ export function toCard(r: CardRow, today = new Date()): ProfileCard {
     state: r.state,
     religion: normalizeReligion(r.religion),
     motherTongue: r.motherTongue,
+    photo: photoRef(r, viewerIsPaid),
   };
 }
 
@@ -101,7 +113,7 @@ function religionWhere(religions: readonly string[]): Prisma.ProfileWhereInput |
   return { OR: or };
 }
 
-async function page(where: Prisma.ProfileWhereInput, pageNo: number): Promise<ProfilePage> {
+async function page(viewer: Viewer, where: Prisma.ProfileWhereInput, pageNo: number): Promise<ProfilePage> {
   const [total, rows] = await Promise.all([
     db.profile.count({ where }),
     db.profile.findMany({
@@ -113,7 +125,7 @@ async function page(where: Prisma.ProfileWhereInput, pageNo: number): Promise<Pr
     }),
   ]);
   const today = new Date();
-  return { items: rows.map((r) => toCard(r, today)), total, page: pageNo, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  return { items: rows.map((r) => toCard(r, viewer.isPaid, today)), total, page: pageNo, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
 }
 
 /** Browse / search with filters. Any member may search; results only ever contain free fields. */
@@ -128,7 +140,7 @@ export async function searchProfiles(viewer: Viewer, f: SearchFilters): Promise<
   if (f.city) and.push({ city: f.city });
   if (f.education) and.push({ highestEducation: f.education });
   if (f.maritalStatus) and.push({ maritalStatus: f.maritalStatus });
-  return page({ AND: and }, f.page);
+  return page(viewer, { AND: and }, f.page);
 }
 
 const stringList = z.array(z.string()).catch([]);
@@ -163,7 +175,7 @@ export async function recommendedMatches(viewer: Viewer, pageNo: number): Promis
     and.push({ maritalStatus: { in: marital } });
     usesPreferences = true;
   }
-  return { ...(await page({ AND: and }, pageNo)), usesPreferences };
+  return { ...(await page(viewer, { AND: and }, pageNo)), usesPreferences };
 }
 
 /** Choices for the city and education filters: only values that approved profiles actually have. */

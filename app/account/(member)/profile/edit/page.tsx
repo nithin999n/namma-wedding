@@ -7,13 +7,15 @@ import { ProfileForm } from "@/components/account/profile-form";
 import { toFormValues } from "@/lib/profile-form-values";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { getMemberOverview } from "@/server/services/profile.service";
+import { listMyPhotos } from "@/server/services/photo.service";
+import { PhotoManager } from "@/components/account/photo-manager";
 
 export const metadata: Metadata = { title: "Edit profile" };
 
 async function EditBody() {
   const auth = await requireMemberPage();
-  const o = await getMemberOverview(auth.id);
-  if (!o) {
+  const [o, photos] = await Promise.all([getMemberOverview(auth.id), listMyPhotos(auth.id).catch(() => null)]);
+  if (!o || !photos) {
     return (
       <EmptyState
         icon={UserRoundIcon}
@@ -25,12 +27,15 @@ async function EditBody() {
   }
   const p = o.profile;
   return (
-    <ProfileForm
-      initial={toFormValues(p)}
-      status={p.status}
-      ready={o.completeness.ready}
-      readOnly={{ gender: p.gender === "FEMALE" ? "Female" : "Male", dob: formatDate(p.dateOfBirth), profileCode: p.profileCode }}
-    />
+    <div className="space-y-6">
+      <PhotoManager initial={photos} />
+      <ProfileForm
+        initial={toFormValues(p)}
+        status={p.status}
+        ready={o.completeness.ready}
+        readOnly={{ gender: p.gender === "FEMALE" ? "Female" : "Male", dob: formatDate(p.dateOfBirth), profileCode: p.profileCode }}
+      />
+    </div>
   );
 }
 

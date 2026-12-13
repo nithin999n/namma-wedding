@@ -91,6 +91,20 @@ export function profileRejectedEmail(r: Recipient & { profileCode: string; reaso
   });
 }
 
+/** One photo was not approved. Approved photos are not emailed about: members see them go live on their profile. */
+export function photoRejectedEmail(r: Recipient & { reason: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "One of your photos was not approved",
+    paragraphs: [
+      "Our team reviewed a photo you added to your profile and could not approve it. Other members do not see it. You can delete it and add a different photo from your profile page.",
+      "Reason given by the reviewer:",
+    ],
+    highlight: r.reason,
+    button: { label: "Manage my photos", path: "/account/profile#photos" },
+  });
+}
+
 /** Security notice after a password reset (all devices were signed out). */
 export function passwordChangedEmail(r: Recipient): EmailMessage {
   return build({

@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
@@ -59,7 +60,14 @@ export interface PendingProfile {
   email: string;
   submittedAt: string | null;
   createdFor: string;
+  /** Main photo (pending or approved) so the reviewer sees who it is. */
+  photoId: string | null;
 }
+
+/** Add to a Profile select: the main photo an admin should see (any status except rejected). */
+const adminPhotoSelect = {
+  photos: { where: { status: { not: "REJECTED" } }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { id: true } },
+} satisfies Prisma.ProfileSelect;
 
 function ageOn(dob: Date, now: Date): number {
   let age = now.getFullYear() - dob.getUTCFullYear();
@@ -77,7 +85,7 @@ export async function listPendingProfiles(limit = 20, now = new Date()): Promise
     select: {
       id: true, profileCode: true, firstName: true, lastName: true, gender: true, dateOfBirth: true, city: true,
       state: true, motherTongue: true, religion: true, occupation: true, highestEducation: true, aboutMe: true,
-      submittedAt: true, profileCreatedFor: true, user: { select: { email: true } },
+      submittedAt: true, profileCreatedFor: true, user: { select: { email: true } }, ...adminPhotoSelect,
     },
   });
   return rows.map((r) => ({
@@ -96,6 +104,7 @@ export async function listPendingProfiles(limit = 20, now = new Date()): Promise
     email: r.user.email,
     submittedAt: r.submittedAt?.toISOString() ?? null,
     createdFor: r.profileCreatedFor,
+    photoId: r.photos[0]?.id ?? null,
   }));
 }
 
@@ -146,6 +155,7 @@ export interface RecentMember {
   profileStatus: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | null;
   status: "PENDING_VERIFICATION" | "ACTIVE" | "BLOCKED" | "DELETED";
   createdAt: string;
+  photoId: string | null;
 }
 
 export async function listRecentMembers(limit = 8): Promise<RecentMember[]> {
@@ -155,7 +165,7 @@ export async function listRecentMembers(limit = 8): Promise<RecentMember[]> {
     take: limit,
     select: {
       id: true, email: true, status: true, createdAt: true,
-      profile: { select: { firstName: true, lastName: true, profileCode: true, status: true } },
+      profile: { select: { firstName: true, lastName: true, profileCode: true, status: true, ...adminPhotoSelect } },
     },
   });
   return rows.map((r) => ({
@@ -166,6 +176,7 @@ export async function listRecentMembers(limit = 8): Promise<RecentMember[]> {
     profileStatus: r.profile?.status ?? null,
     status: r.status,
     createdAt: r.createdAt.toISOString(),
+    photoId: r.profile?.photos[0]?.id ?? null,
   }));
 }
 

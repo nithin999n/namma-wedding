@@ -9,12 +9,15 @@ export function CompletenessRing({
   size = 132,
   tone = "light",
   compact = false,
+  hideLabel = false,
   className,
 }: {
   percent: number;
   size?: number;
   /** Small ring: thinner stroke, number only. */
   compact?: boolean;
+  /** Ring only, for tiny sizes next to a text label. */
+  hideLabel?: boolean;
   /** "light" = on maroon backgrounds, "dark" = on ivory cards. */
   tone?: "light" | "dark";
   className?: string;
@@ -57,6 +60,7 @@ export function CompletenessRing({
           transition={reduce ? { duration: 0 } : { duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
         />
       </svg>
+      {hideLabel ? null : (
       <span className="absolute inset-0 flex flex-col items-center justify-center">
         <span
           className={cn(
@@ -78,6 +82,7 @@ export function CompletenessRing({
           </span>
         )}
       </span>
+      )}
     </div>
   );
 }

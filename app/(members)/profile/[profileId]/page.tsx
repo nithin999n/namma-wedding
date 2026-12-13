@@ -6,6 +6,7 @@ import { ArrowLeftIcon, LockIcon, MapPinIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/components/account/bits";
 import { ProfilePhoto } from "@/components/members/profile-photo";
+import { PhotoGallery } from "@/components/members/photo-gallery";
 import { ContactBox } from "@/components/members/contact-box";
 import { InterestBox } from "@/components/members/interest-box";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
@@ -158,9 +159,21 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
   return (
     <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
       <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <div className="overflow-hidden rounded-2xl border">
-          <ProfilePhoto name={card.firstName} size="large" />
-        </div>
+        {view.photoIds.length ? (
+          <PhotoGallery ids={view.photoIds} name={card.firstName} />
+        ) : (
+          <div className="relative overflow-hidden rounded-2xl border">
+            <ProfilePhoto name={card.firstName} photo={card.photo} size="large" />
+            {card.photo.kind === "PAID_ONLY" ? (
+              <Link
+                href="/plans"
+                className="absolute inset-x-4 bottom-4 inline-flex h-10 items-center justify-center rounded-full bg-gold text-sm font-semibold text-accent-foreground transition-colors hover:bg-gold-soft"
+              >
+                Upgrade to see photos
+              </Link>
+            ) : null}
+          </div>
+        )}
         <ContactBox profileCode={card.profileCode} name={card.firstName} initial={view.contact} />
         <InterestBox
           profileCode={card.profileCode}
