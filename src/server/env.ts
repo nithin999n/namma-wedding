@@ -29,6 +29,11 @@ const envSchema = z.object({
   /** Folder for uploaded photos with the local driver. Production: /var/lib/nammawedding/uploads (outside the code). */
   UPLOAD_DIR: z.string().min(1).default("./storage/uploads"),
   PAYMENT_PROVIDER: z.enum(["mock", "cashfree"]).default("mock"),
+  /**
+   * The mock provider gives memberships away for free, so in production it only works when this is "true"
+   * (for testing on the live server before Cashfree is set up). Always allowed outside production.
+   */
+  ALLOW_MOCK_PAYMENTS: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() === "true" : v), z.boolean().default(false)),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -6,7 +6,9 @@ import { homePathFor } from "@/lib/form";
  * Optimistic route guard (signature check only, no DB). The real checks —
  * account status, token revocation, roles — happen in pages and API handlers.
  */
-const PROTECTED = ["/account", "/admin"];
+const PROTECTED = ["/account", "/admin", "/matches", "/search", "/profile", "/checkout"];
+/** Member-only pages: admins have no matrimony profile, so they are sent to /admin. */
+const MEMBER_ONLY = ["/account", "/matches", "/search", "/profile", "/checkout"];
 const GUEST_ONLY = ["/login", "/register", "/verify-email", "/forgot-password"];
 
 const matches = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
@@ -25,7 +27,7 @@ export async function proxy(req: NextRequest) {
     if (matches(pathname, ["/admin"]) && session.role !== "ADMIN") {
       return NextResponse.redirect(new URL("/account", req.url));
     }
-    if (matches(pathname, ["/account"]) && session.role === "ADMIN") {
+    if (matches(pathname, MEMBER_ONLY) && session.role === "ADMIN") {
       return NextResponse.redirect(new URL("/admin", req.url));
     }
   }
@@ -45,5 +47,16 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/admin/:path*", "/login", "/register", "/verify-email", "/forgot-password"],
+  matcher: [
+    "/account/:path*",
+    "/admin/:path*",
+    "/matches/:path*",
+    "/search/:path*",
+    "/profile/:path*",
+    "/checkout/:path*",
+    "/login",
+    "/register",
+    "/verify-email",
+    "/forgot-password",
+  ],
 };

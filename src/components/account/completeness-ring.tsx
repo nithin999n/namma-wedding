@@ -50,9 +50,11 @@ export function CompletenessRing({
           strokeLinecap="round"
           stroke="var(--gold)"
           strokeDasharray={c}
-          initial={{ strokeDashoffset: reduce ? c * (1 - value / 100) : c }}
+          // Same starting value on server and client (the server can't know the motion setting);
+          // with reduced motion the ring simply jumps to its value.
+          initial={{ strokeDashoffset: c }}
           animate={{ strokeDashoffset: c * (1 - value / 100) }}
-          transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
+          transition={reduce ? { duration: 0 } : { duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
         />
       </svg>
       <span className="absolute inset-0 flex flex-col items-center justify-center">

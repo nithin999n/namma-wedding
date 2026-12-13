@@ -82,8 +82,8 @@ export function PlanCard({ plan }: { plan: PublicPlan }) {
         variant={featured ? "default" : "outline"}
         className="mt-7 h-11 rounded-full"
       >
-        {/* Visitors register first; logged-in members are sent on to their account (see proxy.ts). */}
-        <Link href="/register">Choose {plan.name}</Link>
+        {/* Members go to checkout; visitors are sent to log in first and come back here (see proxy.ts). */}
+        <Link href={`/checkout?plan=${plan.code}`}>Choose {plan.name}</Link>
       </Button>
     </article>
   );

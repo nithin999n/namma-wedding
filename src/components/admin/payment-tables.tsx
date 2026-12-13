@@ -1,0 +1,107 @@
+import { formatDate } from "@/components/account/bits";
+import { formatRupees } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import type { AdminMembershipRow, AdminPaymentRow } from "@/server/services/payment.service";
+
+const dateTime = (d: Date) =>
+  new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(d);
+
+const ORDER_TONE: Record<string, string> = {
+  PAID: "bg-emerald-50 text-emerald-800",
+  FAILED: "bg-red-50 text-red-800",
+  CREATED: "bg-gold/20 text-[#6b5414]",
+  EXPIRED: "bg-muted text-foreground/70",
+};
+
+const th = "px-4 py-3 font-semibold";
+const td = "px-4 py-3 align-top";
+
+export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
+  return (
+    <div className="overflow-x-auto rounded-2xl border bg-card">
+      <table className="w-full min-w-[52rem] text-left text-sm">
+        <thead>
+          <tr className="border-b bg-secondary/60">
+            <th scope="col" className={th}>Date</th>
+            <th scope="col" className={th}>Member</th>
+            <th scope="col" className={th}>Plan</th>
+            <th scope="col" className={th}>Amount</th>
+            <th scope="col" className={th}>Status</th>
+            <th scope="col" className={th}>Order / payment ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.orderId} className="border-b last:border-0">
+              <td className={cn(td, "whitespace-nowrap")}>{dateTime(r.createdAt)}</td>
+              <td className={td}>
+                <span className="block">{r.memberEmail}</span>
+                {r.profileCode ? <span className="block text-xs text-muted-foreground">{r.profileCode}</span> : null}
+              </td>
+              <td className={td}>{r.planName}</td>
+              <td className={cn(td, "font-semibold whitespace-nowrap")}>{formatRupees(r.amountPaise)}</td>
+              <td className={td}>
+                <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ORDER_TONE[r.orderStatus] ?? "bg-muted")}>{r.orderStatus}</span>
+                {r.provider === "mock" ? <span className="mt-1 block text-xs text-muted-foreground">Test payment</span> : null}
+              </td>
+              <td className={cn(td, "font-mono text-xs break-all text-muted-foreground")}>
+                {r.orderId}
+                {r.paymentId ? <span className="block">{r.paymentId}</span> : null}
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No payments yet.</td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function MembershipsTable({ rows, now = new Date() }: { rows: AdminMembershipRow[]; now?: Date }) {
+  return (
+    <div className="overflow-x-auto rounded-2xl border bg-card">
+      <table className="w-full min-w-[44rem] text-left text-sm">
+        <thead>
+          <tr className="border-b bg-secondary/60">
+            <th scope="col" className={th}>Member</th>
+            <th scope="col" className={th}>Plan</th>
+            <th scope="col" className={th}>Valid</th>
+            <th scope="col" className={th}>Contacts used</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.subscriptionId} className="border-b last:border-0">
+              <td className={td}>
+                <span className="block font-medium">{r.memberName ?? "—"}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {r.memberEmail}
+                  {r.profileCode ? ` · ${r.profileCode}` : ""}
+                </span>
+              </td>
+              <td className={td}>
+                {r.planName}
+                {r.startsAt > now ? <span className="mt-1 block text-xs text-muted-foreground">Starts {formatDate(r.startsAt)} (renewal)</span> : null}
+              </td>
+              <td className={cn(td, "whitespace-nowrap")}>
+                {formatDate(r.startsAt)} – {formatDate(r.endsAt)}
+              </td>
+              <td className={td}>
+                {r.contactViewsUsed} of {r.contactViewLimit}
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">No active memberships.</td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}

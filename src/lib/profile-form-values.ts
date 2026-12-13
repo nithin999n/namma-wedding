@@ -13,7 +13,7 @@ export interface ProfileFormValues {
   sistersMarried: string; familyType: string; familyValues: string;
   diet: string; smoking: string; drinking: string;
   rashi: string; nakshatra: string; manglik: string; timeOfBirth: string; placeOfBirth: string;
-  aboutMe: string; photoVisibility: string;
+  aboutMe: string; phone: string; photoVisibility: string;
   partner: {
     ageMin: string; ageMax: string; heightMinCm: string; heightMaxCm: string; maritalStatuses: Marital[];
     religions: string; castes: string; educations: string; locations: string; notes: string;
@@ -34,7 +34,7 @@ export function toFormValues(p: MyProfile): ProfileFormValues {
     familyType: str(p.familyType), familyValues: str(p.familyValues),
     diet: str(p.diet), smoking: str(p.smoking), drinking: str(p.drinking),
     rashi: str(p.rashi), nakshatra: str(p.nakshatra), manglik: str(p.manglik), timeOfBirth: str(p.timeOfBirth),
-    placeOfBirth: str(p.placeOfBirth), aboutMe: str(p.aboutMe), photoVisibility: p.photoVisibility,
+    placeOfBirth: str(p.placeOfBirth), aboutMe: str(p.aboutMe), phone: str(p.user.phone), photoVisibility: p.photoVisibility,
     partner: {
       ageMin: str(p.partner.ageMin), ageMax: str(p.partner.ageMax), heightMinCm: str(p.partner.heightMinCm),
       heightMaxCm: str(p.partner.heightMaxCm), maritalStatuses: p.partner.maritalStatuses,

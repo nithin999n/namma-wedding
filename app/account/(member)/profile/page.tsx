@@ -9,6 +9,7 @@ import { EmptyState, StatusBadge, formatDate } from "@/components/account/bits";
 import { SubmitReviewButton } from "@/components/account/submit-review-button";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { LABELS } from "@/lib/validation/profile";
+import { ageFrom, cmToFeet } from "@/lib/profile-format";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { getMemberOverview, type MyProfile } from "@/server/services/profile.service";
 
@@ -16,18 +17,6 @@ export const metadata: Metadata = { title: "My profile" };
 
 type Row = [label: string, value: string | number | null | undefined];
 
-function cmToFeet(cm: number): string {
-  const inches = Math.round(cm / 2.54);
-  return `${Math.floor(inches / 12)}′${inches % 12}″ (${cm} cm)`;
-}
-
-function ageFrom(dob: Date): number {
-  const now = new Date();
-  let age = now.getFullYear() - dob.getUTCFullYear();
-  const m = now.getMonth() - dob.getUTCMonth();
-  if (m < 0 || (m === 0 && now.getDate() < dob.getUTCDate())) age -= 1;
-  return age;
-}
 
 const join = (xs: readonly string[]) => (xs.length ? xs.join(", ") : null);
 const range = (a: number | null, b: number | null, unit = "") =>
@@ -52,6 +41,7 @@ function sections(p: MyProfile): Array<{ id: string; title: string; rows: Row[];
       ],
     },
     { id: "location", title: "Location", rows: [["City / district", p.city], ["State", p.state], ["Country", p.country]] },
+    { id: "contact", title: "Contact", rows: [["Mobile number (paid members who unlock it)", p.user.phone]] },
     {
       id: "career",
       title: "Education & career",

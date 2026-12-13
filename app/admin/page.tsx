@@ -19,6 +19,8 @@ import { LogoutTextButton } from "@/components/account/nav";
 import { StatusBadge, formatDate } from "@/components/account/bits";
 import { ReviewActions } from "@/components/admin/review-actions";
 import { ClearRateLimits } from "@/components/admin/clear-rate-limits";
+import { MembershipsTable, PaymentsTable } from "@/components/admin/payment-tables";
+import { listActiveMembershipsForAdmin, listPaymentsForAdmin } from "@/server/services/payment.service";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
@@ -88,11 +90,13 @@ function QueueCard({ p }: { p: PendingProfile }) {
 
 async function AdminDashboard() {
   const auth = await requireAdminPage();
-  const [s, queue, members, plans] = await Promise.all([
+  const [s, queue, members, plans, payments, memberships] = await Promise.all([
     getDashboardStats(),
     listPendingProfiles(20),
     listRecentMembers(8),
     listPlansForAdmin(),
+    listPaymentsForAdmin(50),
+    listActiveMembershipsForAdmin(100),
   ]);
 
   return (
@@ -246,6 +250,22 @@ async function AdminDashboard() {
             </section>
           </div>
         </div>
+
+        <section id="payments" aria-labelledby="payments-title" className="scroll-mt-24 space-y-4">
+          <div>
+            <h2 id="payments-title" className="text-3xl font-semibold">Payments</h2>
+            <p className="text-sm text-muted-foreground">Latest 50 orders with a payment attempt, newest first.</p>
+          </div>
+          <PaymentsTable rows={payments} />
+        </section>
+
+        <section id="memberships" aria-labelledby="memberships-title" className="scroll-mt-24 space-y-4">
+          <div>
+            <h2 id="memberships-title" className="text-3xl font-semibold">Active memberships</h2>
+            <p className="text-sm text-muted-foreground">Running now or starting later (renewals), ending soonest first.</p>
+          </div>
+          <MembershipsTable rows={memberships} />
+        </section>
       </main>
     </>
   );

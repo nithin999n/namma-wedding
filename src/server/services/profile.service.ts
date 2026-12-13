@@ -7,6 +7,7 @@ import { ABOUT_ME_MIN, MARITAL_STATUSES, type ProfileUpdate } from "@/lib/valida
 import type { Prisma } from "@/generated/prisma/client";
 import { sendNotification } from "@/server/providers/email";
 import { profileSubmittedEmail } from "@/server/emails/notification-emails";
+import { getActiveSubscription } from "@/server/services/membership.service";
 
 /** The member's own profile, as shown in their account (owners see every field of their own profile). */
 export type MyProfile = NonNullable<Awaited<ReturnType<typeof loadProfile>>> & {
@@ -44,6 +45,7 @@ export interface Membership {
   endsAt: string;
   contactViewLimit: number;
   contactViewsUsed: number;
+  unlimitedForAccepted: boolean;
 }
 
 const strings = z.array(z.string()).catch([]);
@@ -53,7 +55,7 @@ function loadProfile(userId: string) {
   return db.profile.findUnique({
     where: { userId },
     omit: { userId: true, reviewedById: true, wizardStep: true },
-    include: { partnerPreference: true },
+    include: { partnerPreference: true, user: { select: { phone: true } } },
   });
 }
 
@@ -108,7 +110,7 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
   const current = await db.profile.findUnique({ where: { userId }, select: { id: true, status: true } });
   if (!current) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
 
-  const { partner, ...fields } = input;
+  const { partner, phone, ...fields } = input;
   const partnerData: Omit<Prisma.PartnerPreferenceUncheckedCreateInput, "profileId"> = {
     ageMin: partner.ageMin,
     ageMax: partner.ageMax,
@@ -129,6 +131,7 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
       ...fields,
       ...(backToReview ? { status: "PENDING_REVIEW", submittedAt: new Date() } : {}),
       partnerPreference: { upsert: { create: partnerData, update: partnerData } },
+      ...(phone !== undefined ? { user: { update: { phone } } } : {}),
     },
     select: { firstName: true, profileCode: true, user: { select: { email: true } } },
   });
@@ -171,19 +174,16 @@ export async function submitMyProfile(userId: string, consent: boolean): Promise
   );
 }
 
-/** The member's current paid membership, if any. */
+/** The member's current paid membership, if any (dates as ISO strings for the UI). */
 export async function getActiveMembership(userId: string, now = new Date()): Promise<Membership | null> {
-  const sub = await db.subscription.findFirst({
-    where: { userId, status: "ACTIVE", endsAt: { gt: now } },
-    orderBy: { endsAt: "desc" },
-    select: { endsAt: true, contactViewLimit: true, contactViewsUsed: true, plan: { select: { name: true } } },
-  });
+  const sub = await getActiveSubscription(userId, now);
   return sub
     ? {
-        planName: sub.plan.name,
+        planName: sub.planName,
         endsAt: sub.endsAt.toISOString(),
         contactViewLimit: sub.contactViewLimit,
         contactViewsUsed: sub.contactViewsUsed,
+        unlimitedForAccepted: sub.unlimitedForAccepted,
       }
     : null;
 }

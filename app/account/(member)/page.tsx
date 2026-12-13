@@ -9,6 +9,7 @@ import {
   HeartHandshakeIcon,
   LifeBuoyIcon,
   PencilLineIcon,
+  SearchIcon,
   SparklesIcon,
   UserRoundIcon,
 } from "lucide-react";
@@ -85,18 +86,39 @@ function MembershipCard({ o }: { o: MemberOverview }) {
         </div>
       </div>
       {m ? (
-        <dl className="mt-5 grid flex-1 grid-cols-2 gap-4 text-sm">
+        <div className="mt-5 flex-1 space-y-4 text-sm">
+          <dl className="grid grid-cols-2 gap-4">
+            <div>
+              <dt className="text-muted-foreground">Valid until</dt>
+              <dd className="mt-0.5 font-semibold">{formatDate(m.endsAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Contact views left</dt>
+              <dd className="mt-0.5 font-semibold">
+                {Math.max(0, m.contactViewLimit - m.contactViewsUsed)} of {m.contactViewLimit}
+              </dd>
+            </div>
+          </dl>
           <div>
-            <dt className="text-muted-foreground">Valid until</dt>
-            <dd className="mt-0.5 font-semibold">{formatDate(m.endsAt)}</dd>
+            <div
+              role="progressbar"
+              aria-label="Contact views used"
+              aria-valuemin={0}
+              aria-valuemax={m.contactViewLimit}
+              aria-valuenow={m.contactViewsUsed}
+              className="h-2 overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full rounded-full bg-gold"
+                style={{ width: `${Math.min(100, (m.contactViewsUsed / Math.max(1, m.contactViewLimit)) * 100)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {m.contactViewsUsed} used
+              {m.unlimitedForAccepted ? " · Members who accept your interest do not count" : ""}
+            </p>
           </div>
-          <div>
-            <dt className="text-muted-foreground">Contacts viewed</dt>
-            <dd className="mt-0.5 font-semibold">
-              {m.contactViewsUsed} of {m.contactViewLimit}
-            </dd>
-          </div>
-        </dl>
+        </div>
       ) : (
         <ul className="mt-5 flex-1 space-y-2 text-sm text-foreground/80">
           {["View complete profiles and family details", "See phone numbers and email", "Send unlimited interests"].map((t) => (
@@ -107,7 +129,7 @@ function MembershipCard({ o }: { o: MemberOverview }) {
         </ul>
       )}
       <Button asChild className="mt-6 h-11 rounded-full">
-        <Link href="/plans">{m ? "View plans" : "Upgrade"}</Link>
+        <Link href="/plans">{m ? "Renew or upgrade" : "Upgrade"}</Link>
       </Button>
     </article>
   );
@@ -149,6 +171,7 @@ function ChecklistCard({ o }: { o: MemberOverview }) {
 const QUICK_LINKS = [
   { href: "/account/profile", label: "My profile", text: "See your profile as you entered it", icon: UserRoundIcon },
   { href: "/account/profile/edit", label: "Edit profile", text: "Update details and partner preferences", icon: PencilLineIcon },
+  { href: "/search", label: "Search", text: "Filter by age, religion, city and more", icon: SearchIcon },
   { href: "/plans", label: "Plans", text: "Compare memberships and prices", icon: CrownIcon },
   { href: "/contact", label: "Help & support", text: "Email or call our team", icon: LifeBuoyIcon },
 ] as const;
@@ -159,7 +182,7 @@ function QuickLinks() {
       <h2 id="quick-links-title" className="text-2xl font-semibold">
         Quick links
       </h2>
-      <RevealGroup className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <RevealGroup className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
         {QUICK_LINKS.map((l) => (
           <RevealItem key={l.href}>
             <Link
@@ -216,9 +239,9 @@ async function Dashboard() {
           icon={HeartHandshakeIcon}
           title="Interests"
           text={
-            o.profile.status === "APPROVED"
-              ? "Interests that members send you will appear here, ready to accept or decline."
-              : "Once your profile is approved, members can send you interests and they will appear here."
+            o.membership
+              ? "See interests you received and sent. Accept or decline with one tap."
+              : "Interests that members send you appear here, ready to accept or decline. Upgrade to send your own."
           }
           action={{ href: "/account/interests", label: "Open interests" }}
         />

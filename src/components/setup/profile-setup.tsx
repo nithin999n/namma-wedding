@@ -515,6 +515,25 @@ export function ProfileSetup({
                       </span>
                     </div>
                   </Field>
+                  <Field
+                    label="Mobile number"
+                    name="phone"
+                    optional
+                    error={err("phone")}
+                    hint="Shown only to paid members who unlock your contact details. Never shown publicly."
+                  >
+                    <input
+                      {...describedBy("phone", err("phone"))}
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      className={inputCls}
+                      value={v.phone}
+                      placeholder="98765 43210"
+                      maxLength={20}
+                      onChange={(e) => set("phone", e.target.value)}
+                    />
+                  </Field>
                   <Field as="fieldset" label="Who can see the photos" name="photoVisibility" hint="You can change this any time.">
                     <ChoiceChips name="photoVisibility" columns={2} options={opts(PHOTO_VISIBILITY, { ALL_MEMBERS: "All members", PAID_MEMBERS: "Paid members only" })} value={v.photoVisibility} onChange={(x) => set("photoVisibility", x)} />
                   </Field>

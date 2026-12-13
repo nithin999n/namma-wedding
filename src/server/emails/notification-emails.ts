@@ -75,7 +75,7 @@ export function profileApprovedEmail(r: Recipient & { profileCode: string }): Em
       `Good news! Your profile ${r.profileCode} has been approved and is now visible to other members.`,
       "You can now browse matches and choose a membership plan to see full profiles and contact details.",
     ],
-    button: { label: "See my matches", path: "/account/matches" },
+    button: { label: "See my matches", path: "/matches" },
   });
 }
 
@@ -101,5 +101,45 @@ export function passwordChangedEmail(r: Recipient): EmailMessage {
       `If this was you, no action is needed. If it was not you, please reset your password right away and contact us at ${business.supportEmail}.`,
     ],
     button: { label: "Log in", path: "/login" },
+  });
+}
+
+/** Sent once a payment is verified and the membership is active. Prices are final; no tax lines. */
+export function membershipActivatedEmail(
+  r: Recipient & { planName: string; amount: string; endsOn: string; contactViewLimit: number; orderId: string },
+): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `Your ${r.planName} membership is active`,
+    paragraphs: [
+      `Thank you! Your payment of ${r.amount} was received and your ${r.planName} membership is now active.`,
+      `It is valid until ${r.endsOn} and includes ${r.contactViewLimit} contact views. You can now see complete profiles, view contact details and send interests.`,
+      `Order ID: ${r.orderId}. Please keep this for your records; we will ask for it if you contact us about this payment.`,
+    ],
+    button: { label: "View receipt", path: `/checkout/${r.orderId}` },
+  });
+}
+
+export function interestReceivedEmail(r: Recipient & { fromName: string; fromCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `${r.fromName} (${r.fromCode}) is interested in your profile`,
+    paragraphs: [
+      `${r.fromName} (${r.fromCode}) has sent you an interest on Nammawedding.`,
+      "Open your Interests page to view the profile and accept or decline. Accepting lets both families take the next step.",
+    ],
+    button: { label: "View interest", path: "/account/interests" },
+  });
+}
+
+export function interestAcceptedEmail(r: Recipient & { byName: string; byCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `${r.byName} (${r.byCode}) accepted your interest`,
+    paragraphs: [
+      `Good news! ${r.byName} (${r.byCode}) has accepted your interest.`,
+      "You can now view their contact details from their profile and take the next step with your families.",
+    ],
+    button: { label: "View profile", path: `/profile/${r.byCode}` },
   });
 }

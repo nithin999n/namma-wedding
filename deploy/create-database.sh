@@ -83,6 +83,8 @@ STORAGE_DRIVER="local"
 # Member photos live outside the code folder, so deploys never delete them.
 UPLOAD_DIR="/var/lib/nammawedding/uploads"
 PAYMENT_PROVIDER="mock"
+# "true" lets the test gateway activate memberships for free on this server. Testing only.
+ALLOW_MOCK_PAYMENTS="false"
 
 # Used once by `npm run db:seed:prod` to create the admin. Remove ADMIN_PASSWORD after seeding.
 ADMIN_EMAIL="FILL_IN_ADMIN_EMAIL"

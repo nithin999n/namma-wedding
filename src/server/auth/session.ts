@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { NextRequest, NextResponse } from "next/server";
+import { connection, type NextRequest, type NextResponse } from "next/server";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
@@ -53,6 +53,8 @@ export async function requireAdmin(req: NextRequest): Promise<AuthUser> {
 /** For Server Components / pages (web only, cookie based). */
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const store = await cookies();
+  // Checking the token's expiry reads the clock: tell Next this render is per request.
+  await connection();
   return resolve(store.get(SESSION_COOKIE)?.value);
 }
 

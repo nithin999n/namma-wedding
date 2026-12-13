@@ -1,0 +1,121 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CheckIcon, HeartIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { apiPost } from "@/lib/api-client";
+import type { InterestState } from "@/server/services/profile-view.service";
+
+const SENT_STATUS: Record<InterestState["status"], string> = {
+  PENDING: "Interest sent. Waiting for a reply.",
+  ACCEPTED: "Your interest was accepted.",
+  DECLINED: "Your interest was declined.",
+  WITHDRAWN: "Interest withdrawn.",
+};
+
+/** Accept / decline buttons for an interest the member received (also used on the Interests page). */
+export function RespondButtons({ interestId, name }: { interestId: string; name: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState<"ACCEPT" | "DECLINE" | null>(null);
+  async function respond(decision: "ACCEPT" | "DECLINE") {
+    setPending(decision);
+    const res = await apiPost<{ status: string }>(`/interests/${interestId}/respond`, { decision });
+    setPending(null);
+    if (!res.success) {
+      toast.error(res.error.message);
+      return;
+    }
+    toast.success(decision === "ACCEPT" ? `You accepted ${name}'s interest.` : `You declined ${name}'s interest.`);
+    router.refresh();
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Button type="button" disabled={pending !== null} onClick={() => void respond("ACCEPT")} className="h-10 rounded-full">
+        <CheckIcon className="size-4" aria-hidden="true" /> {pending === "ACCEPT" ? "…" : "Accept"}
+      </Button>
+      <Button type="button" variant="outline" disabled={pending !== null} onClick={() => void respond("DECLINE")} className="h-10 rounded-full">
+        <XIcon className="size-4" aria-hidden="true" /> {pending === "DECLINE" ? "…" : "Decline"}
+      </Button>
+    </div>
+  );
+}
+
+/** Interest panel on a profile: send (paid members), reply (anyone), or show where things stand. */
+export function InterestBox({
+  profileCode,
+  name,
+  interest,
+  isPaid,
+  profileApproved,
+}: {
+  profileCode: string;
+  name: string;
+  interest: InterestState | null;
+  isPaid: boolean;
+  profileApproved: boolean;
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send() {
+    setPending(true);
+    setError(null);
+    const res = await apiPost<{ id: string }>("/interests", { profileCode });
+    setPending(false);
+    if (!res.success) {
+      setError(res.error.message);
+      return;
+    }
+    toast.success(`Interest sent to ${name}.`);
+    router.refresh();
+  }
+
+  let body: React.ReactNode;
+  if (interest?.direction === "RECEIVED" && interest.status === "PENDING") {
+    body = (
+      <div className="space-y-3">
+        <p className="text-sm text-foreground/85">{name} has sent you an interest.</p>
+        <RespondButtons interestId={interest.id} name={name} />
+      </div>
+    );
+  } else if (interest?.status === "ACCEPTED") {
+    body = <p className="text-sm font-medium text-emerald-800">You and {name} are connected. You can now take the next step with your families.</p>;
+  } else if (interest?.direction === "RECEIVED") {
+    body = <p className="text-sm text-muted-foreground">You declined {name}&apos;s interest.</p>;
+  } else if (interest) {
+    body = <p className="text-sm text-muted-foreground">{SENT_STATUS[interest.status]}</p>;
+  } else if (!isPaid) {
+    body = (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">Sending interests is for paid members. You can still reply to interests you receive.</p>
+        <Button asChild variant="outline" className="h-11 w-full rounded-full">
+          <Link href="/plans">Upgrade to send interest</Link>
+        </Button>
+      </div>
+    );
+  } else if (!profileApproved) {
+    body = (
+      <p className="text-sm text-muted-foreground">
+        You can send interests once your own profile is approved, so {name}&apos;s family can see who you are.
+      </p>
+    );
+  } else {
+    body = (
+      <Button type="button" onClick={() => void send()} disabled={pending} className="h-11 w-full rounded-full">
+        <HeartIcon className="size-4" aria-hidden="true" /> {pending ? "Sending…" : "Send interest"}
+      </Button>
+    );
+  }
+
+  return (
+    <section aria-labelledby="interest-title" className="rounded-2xl border bg-card p-5">
+      <h2 id="interest-title" className="text-xl font-semibold">Interest</h2>
+      <div className="mt-3">{body}</div>
+      {error ? <p role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p> : null}
+    </section>
+  );
+}

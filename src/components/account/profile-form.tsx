@@ -280,6 +280,22 @@ export function ProfileForm({
             </span>
           </div>
           <div className="mt-6 max-w-sm">
+            <Field label="Mobile number (optional)" name="phone" error={err("phone")}>
+              <input
+                {...aria("phone")}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                className={fieldCls}
+                value={v.phone}
+                placeholder="98765 43210"
+                maxLength={20}
+                onChange={(e) => set("phone", e.target.value)}
+              />
+            </Field>
+            <p className="mt-1.5 text-xs text-muted-foreground">Shown only to paid members who unlock your contact details.</p>
+          </div>
+          <div className="mt-6 max-w-sm">
             {select("photoVisibility", "Who can see my photos", opts(PHOTO_VISIBILITY, LABELS.photoVisibility), { placeholder: "Choose" })}
           </div>
         </section>

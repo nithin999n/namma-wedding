@@ -15,6 +15,12 @@ export const ErrorCode = {
   OTP_COOLDOWN: "OTP_COOLDOWN",
   RATE_LIMITED: "RATE_LIMITED",
   UNSUPPORTED_MEDIA_TYPE: "UNSUPPORTED_MEDIA_TYPE",
+  /** A paid membership is needed for this (full profiles, contact details, sending interests). */
+  PAYMENT_REQUIRED: "PAYMENT_REQUIRED",
+  /** The plan's contact-view limit is used up. */
+  CONTACT_LIMIT_REACHED: "CONTACT_LIMIT_REACHED",
+  /** Online payments are switched off (e.g. test payments in production). */
+  PAYMENTS_UNAVAILABLE: "PAYMENTS_UNAVAILABLE",
   /** The email (e.g. an OTP) could not be sent; safe to retry. */
   EMAIL_SEND_FAILED: "EMAIL_SEND_FAILED",
   INTERNAL_ERROR: "INTERNAL_ERROR",

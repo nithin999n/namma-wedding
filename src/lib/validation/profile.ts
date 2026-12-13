@@ -77,6 +77,18 @@ export const NAKSHATRAS = [
   "Revati",
 ] as const;
 
+/**
+ * Indian mobile number: 10 digits starting with 6–9, typed with or without +91 / 0 and spaces.
+ * Returns it as "+91 98765 43210", or null if it is not a valid mobile number.
+ */
+export function normalizeIndianMobile(value: string): string | null {
+  let digits = value.replace(/[^\d]/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (!/^[6-9]\d{9}$/.test(digits)) return null;
+  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+}
+
 // ── Schema ─────────────────────────────────────────────────────────
 
 /** Empty form values ("" / null) mean "not filled in". */
@@ -157,6 +169,11 @@ export const profileUpdateSchema = z
     placeOfBirth: text(80),
 
     aboutMe: text(2000),
+    /** Shown only to paid members who unlock contact details. Missing = unchanged; "" = remove. */
+    phone: z
+      .preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().max(20).nullable().optional())
+      .refine((v) => v == null || normalizeIndianMobile(v) !== null, "Enter a 10-digit Indian mobile number")
+      .transform((v) => (v == null ? v : normalizeIndianMobile(v))),
     photoVisibility: z.enum(PHOTO_VISIBILITY).default("ALL_MEMBERS"),
 
     partner: z.object({

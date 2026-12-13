@@ -115,7 +115,7 @@ export function stepForField(field: string): StepId {
     sistersMarried: "family", familyType: "family", familyValues: "family",
     diet: "lifestyle", smoking: "lifestyle", drinking: "lifestyle",
     rashi: "horoscope", nakshatra: "horoscope", manglik: "horoscope", timeOfBirth: "horoscope", placeOfBirth: "horoscope",
-    aboutMe: "about", photoVisibility: "about",
+    aboutMe: "about", phone: "about", photoVisibility: "about",
   };
   return map[field] ?? "basic";
 }

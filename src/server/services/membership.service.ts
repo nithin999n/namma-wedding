@@ -31,6 +31,59 @@ const ERROR_FOR: Record<PurchaseBlock, { code: ErrorCode; status: number }> = {
   ACCOUNT_BLOCKED: { code: ErrorCode.ACCOUNT_BLOCKED, status: 403 },
 };
 
+/** The member's current paid membership, or null for free members. */
+export interface ActiveSubscription {
+  id: string;
+  planName: string;
+  planCode: string;
+  startsAt: Date;
+  endsAt: Date;
+  contactViewLimit: number;
+  contactViewsUsed: number;
+  /** Contact details of members who accepted an interest do not count against the limit. */
+  unlimitedForAccepted: boolean;
+}
+
+/**
+ * "Is this member paid right now?" — the one check every paid-only feature uses (server-side).
+ * A renewal bought before expiry starts when the current one ends, so the one running now is the
+ * ACTIVE subscription with the earliest end date that has already started.
+ */
+export async function getActiveSubscription(userId: string, now = new Date()): Promise<ActiveSubscription | null> {
+  const sub = await db.subscription.findFirst({
+    where: { userId, status: "ACTIVE", startsAt: { lte: now }, endsAt: { gt: now } },
+    orderBy: { endsAt: "asc" },
+    select: {
+      id: true,
+      startsAt: true,
+      endsAt: true,
+      contactViewLimit: true,
+      contactViewsUsed: true,
+      plan: { select: { name: true, code: true, unlimitedForAccepted: true } },
+    },
+  });
+  if (!sub) return null;
+  return {
+    id: sub.id,
+    planName: sub.plan.name,
+    planCode: sub.plan.code,
+    startsAt: sub.startsAt,
+    endsAt: sub.endsAt,
+    contactViewLimit: sub.contactViewLimit,
+    contactViewsUsed: sub.contactViewsUsed,
+    unlimitedForAccepted: sub.plan.unlimitedForAccepted,
+  };
+}
+
+/** Throws PAYMENT_REQUIRED unless the member has an active paid membership. */
+export async function requireActiveSubscription(userId: string, action: string): Promise<ActiveSubscription> {
+  const sub = await getActiveSubscription(userId);
+  if (!sub) {
+    throw new AppError(ErrorCode.PAYMENT_REQUIRED, `Upgrade to a paid plan to ${action}.`, 402);
+  }
+  return sub;
+}
+
 function blocked(reason: PurchaseBlock): PurchaseEligibility {
   return { canPurchase: false, reason, message: MESSAGES[reason] };
 }
