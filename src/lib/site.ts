@@ -4,13 +4,16 @@
  * phone on the website match the KYC documents exactly.
  * Search the codebase for "TODO(client)" to find everything still pending.
  */
-// TODO(client): confirm the building name: "Anupama Arcade" or "Mallikarjun Avenue". Update both
-// ADDRESS_LINES and postalAddress.streetAddress below so they match the Udyam certificate and bank KYC.
+// Address exactly as on the Udyam certificate (confirmed by client). Keep ADDRESS_LINES and
+// postalAddress.streetAddress below in step with it.
 const ADDRESS_LINES = [
-  "Shop No. 21, Upper Ground Floor, Mallikarjun Avenue",
-  "Koppikar Road, Hubballi",
+  "Shop No. 21, Upper Ground Floor, Anupama Arcade",
+  "Koppikar Road, Hubballi, Dharwad District",
   "Karnataka 580020, India",
 ] as const;
+
+/** What Google Maps searches for: building, road and PIN only, since shop and floor numbers confuse its search. */
+const MAPS_QUERY = "Anupama Arcade, Koppikar Road, Hubballi, Karnataka 580020";
 
 export const business = {
   /** Brand name used in all site text (one word, as in the logo and the Udyam certificate). */
@@ -24,10 +27,10 @@ export const business = {
   ownerName: "Dhanesh Kathare",
   addressLines: ADDRESS_LINES,
   /** Opens the office address in Google Maps (app on phones, website on desktop). */
-  mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ADDRESS_LINES.join(", "))}`,
+  mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(MAPS_QUERY)}`,
   /** Structured address for search engines (schema.org PostalAddress). */
   postalAddress: {
-    streetAddress: "Shop No. 21, Upper Ground Floor, Mallikarjun Avenue, Koppikar Road",
+    streetAddress: "Shop No. 21, Upper Ground Floor, Anupama Arcade, Koppikar Road",
     addressLocality: "Hubballi",
     addressRegion: "Karnataka",
     postalCode: "580020",
