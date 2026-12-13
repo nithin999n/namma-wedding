@@ -64,7 +64,8 @@ export default function TermsPage() {
       <h2>6. Paid memberships</h2>
       <ul>
         <li>Paid plans are listed on our <Link href="/plans">Membership plans</Link> page with their price in Indian rupees, duration and contact-view limit. The price shown is the final amount you pay.</li>
-        <li>You can buy a membership only after our team has approved your profile.</li>
+        <li>Any member with a verified email address whose account is not suspended can buy a membership. You do not need to wait for your profile to be approved.</li>
+        <li>Buying a membership does not approve your profile. Your profile appears in search and recommended matches only after our team has reviewed and approved it, and a membership does not change how we review it.</li>
         <li>A membership starts when the payment is confirmed and ends after the period shown. It does not renew automatically.</li>
         <li>Memberships are personal to the account that bought them and cannot be transferred.</li>
         <li>Payments are processed by our payment gateway partner. We may change plan prices in future; this does not affect memberships already purchased.</li>
