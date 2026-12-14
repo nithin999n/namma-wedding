@@ -35,7 +35,7 @@ const REASONS: Array<{ icon: LucideIcon; title: string; text: string }> = [
   {
     icon: HandHeartIcon,
     title: "Report a concern",
-    text: "Members can report any profile that seems fake or behaves badly. Our team acts on every report.",
+    text: "Tell us about any profile that seems fake or behaves badly. Just send its profile ID; our team looks into every report.",
   },
   {
     icon: HeadsetIcon,

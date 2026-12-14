@@ -126,9 +126,10 @@
 @keyframes nw-spin {
   to { transform: rotate(360deg); }
 }
+/* Moves a 250%-wide light band (transform only, so the GPU does it: no repaint of the hero each frame). */
 @keyframes nw-sheen {
-  from { background-position: 100% 0; }
-  to { background-position: 0% 0; }
+  from { transform: translate3d(-60%, 0, 0); }
+  to { transform: none; }
 }
 @keyframes nw-rise {
   from { opacity: 0; transform: translate3d(0, 16px, 0); }
@@ -137,7 +138,7 @@
 .nw-drift { animation: nw-drift 22s linear infinite; will-change: transform; }
 .nw-spin-slow { animation: nw-spin 180s linear infinite; }
 .nw-spin-rev { animation: nw-spin 140s linear infinite reverse; }
-.nw-sheen { animation: nw-sheen 9s ease-in-out infinite alternate; }
+.nw-sheen { animation: nw-sheen 9s ease-in-out infinite alternate; will-change: transform; }
 .nw-rise { animation: nw-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /* Component classes live in the components layer so utilities (e.g. text-gold-soft) can override them. */

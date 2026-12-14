@@ -117,7 +117,7 @@ export function AccountHeader() {
             className="inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium text-foreground/70 transition-colors hover:bg-muted hover:text-primary"
           >
             <LifeBuoyIcon className="size-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Help</span>
+            <span className="sr-only sm:not-sr-only">Help</span>
           </Link>
           <LogoutTextButton />
         </div>

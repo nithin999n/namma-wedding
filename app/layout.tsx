@@ -4,10 +4,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { site, siteUrl } from "@/lib/site";
 import "./globals.css";
 
+// One weight only: every heading is semibold (600). Each extra weight is another ~30 KB font file that
+// arrives late on mobile and repaints the headings (it cost ~1 s of LCP on slow phones).
 const display = Cormorant_Garamond({
   variable: "--font-display",
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: "600",
   display: "swap",
 });
 

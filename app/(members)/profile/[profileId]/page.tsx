@@ -18,7 +18,12 @@ import { ErrorCode } from "@/lib/api-types";
 import { db } from "@/server/db";
 import { getProfileView, type PaidDetails } from "@/server/services/profile-view.service";
 
-export const metadata: Metadata = { title: "Profile" };
+/** The profile ID only (never the name): tab titles show up in history and screen shares. */
+export async function generateMetadata({ params }: PageProps<"/profile/[profileId]">): Promise<Metadata> {
+  const { profileId } = await params;
+  const code = /^NW\d{4,8}$/i.test(profileId) ? profileId.toUpperCase() : null;
+  return { title: code ? `Profile ${code}` : "Profile" };
+}
 
 type Row = [label: string, value: string | number | null | undefined];
 interface Section {

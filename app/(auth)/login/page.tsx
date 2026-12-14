@@ -4,7 +4,11 @@ import Link from "next/link";
 import { AuthCard } from "@/components/auth/auth-card";
 import { LoginForm, LoginNotice } from "@/components/auth/login-form";
 
-export const metadata: Metadata = { title: "Log in" };
+export const metadata: Metadata = {
+  title: "Log in",
+  description: "Log in to Nammawedding to see your matches, interests and membership.",
+  alternates: { canonical: "/login" },
+};
 
 export default function LoginPage() {
   return (

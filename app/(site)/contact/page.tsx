@@ -75,7 +75,7 @@ export default function ContactPage() {
               acknowledge complaints within 24 hours and resolve them within 15 days.
             </p>
             <p className="text-muted-foreground">
-              To report a profile, you can also use the “Report” option on that profile once logged in. See our{" "}
+              To report a profile, send us its profile ID (for example NW123456) and what concerns you. See our{" "}
               <Link href="/privacy-policy" className="text-primary underline">Privacy Policy</Link>.
             </p>
           </Item>

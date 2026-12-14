@@ -1,0 +1,99 @@
+# Launch checklist (December 2026)
+
+What to do on the Lightsail server to ship the current `main`, and what differs between the Windows laptop
+and the Linux server. The full first-time setup is in `deploy/README.md`; this list covers the changes since
+then (PayU code, security headers, error pages, SEO, polish).
+
+## 1. Settings: `/var/www/nammawedding/shared/.env`
+
+`sudo nano /var/www/nammawedding/shared/.env`. New lines are marked **new**; check the others are right.
+
+| Setting | Value on the server | Notes |
+|---|---|---|
+| `APP_URL` | `https://nammawedding.com` | Exactly this: https, no `www`, no trailing slash. Used in emails, PayU return URLs, the sitemap, canonical links and share images. |
+| `DATABASE_URL` | (written by `create-database.sh`) | The `namma_app` MySQL user, never root. |
+| `JWT_SECRET` | (written by `create-database.sh`) | Must differ from the laptop's. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | Gmail: `smtp.gmail.com`, `465`, the Gmail address, the app password | In production the site **cannot** register anyone without working SMTP (no console fallback). |
+| `STORAGE_DRIVER` | `local` | |
+| `UPLOAD_DIR` | `/var/lib/nammawedding/uploads` | Outside the code folder, so deploys never delete photos. |
+| `PAYMENT_PROVIDER` | `mock` | Keep `mock` until PayU sends **live** keys (then see README section 14). |
+| `ALLOW_MOCK_PAYMENTS` | `false` | Checkout then says "Online payments are opening soon". |
+| `PAYU_KEY` **new** | empty for now | Live key from the PayU dashboard, later. |
+| `PAYU_SALT` **new** | empty for now | Live salt, later. Never put it anywhere but this file. |
+| `PAYU_MODE` **new** | `live` | Only used once `PAYMENT_PROVIDER="payu"`. |
+| `ADMIN_EMAIL` | the admin login | `ADMIN_PASSWORD` should already be deleted after the first seed. |
+
+## 2. Deploy the code
+
+```bash
+# from your PC, only if files in deploy/ changed (nginx.conf did): copy the deploy folder again (README step 6)
+sudo -iu nammawedding bin/update.sh
+```
+
+`update.sh` does a fresh clone, `npm ci`, **`prisma migrate deploy`**, `next build`, then reloads PM2 and
+rolls back by itself if the new version does not answer.
+
+**Migrations it will apply** (check with `cd /var/www/nammawedding/current && npx prisma migrate status`):
+
+| Migration | What it does |
+|---|---|
+| `20261214100000_order_is_test` | Adds `Order.isTest` (marks test-gateway payments so revenue leaves them out) and marks earlier mock orders as tests. |
+
+Earlier migrations (`init`, `plan_badge_and_feature_flags`, `profile_consent`) should already be applied.
+All four use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as
+different tables, and this was checked for every migration.
+
+## 3. Nginx (security headers moved into the app)
+
+The app now sends Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and
+Permissions-Policy itself; nginx keeps only HSTS (so no header is sent twice). Install the new config:
+
+```bash
+sudo cp ~/deploy/nginx.conf /etc/nginx/sites-available/nammawedding.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -sI https://nammawedding.com | grep -iE 'strict-transport|content-security|x-frame|x-content-type'
+```
+
+Each of the four headers should appear **once**.
+
+## 4. One-time items still open from earlier
+
+- Re-run `sudo bash ~/deploy/setup-server.sh` once if you have not since 13 December (nightly photo backups).
+- Keep Lightsail automatic snapshots on.
+
+## 5. Check the live site (10 minutes, on your phone)
+
+1. Home, Plans, About, Contact, Privacy, Terms, Refund pages open; `/anything-wrong` shows the branded 404.
+2. Register a real account with your own email: the code arrives, verification works, profile setup opens.
+3. Log in as the admin: approve that profile. Log in as the member: search and matches work.
+4. Checkout says "Online payments are opening soon" (mock is off). No GST anywhere.
+5. `https://nammawedding.com/robots.txt` and `/sitemap.xml` open; sharing the home link on WhatsApp shows
+   the Nammawedding preview image.
+6. Run https://pagespeed.web.dev on the home and plans pages (mobile). Local runs gave 86–94 for these
+   (simulated); the real server with HTTP/2 and gzip is usually a little faster.
+7. Google Search Console: add the domain and submit `https://nammawedding.com/sitemap.xml`.
+
+## 6. Windows laptop vs Linux server: what differs
+
+| Area | Laptop (Windows) | Server (Linux) | What protects us |
+|---|---|---|---|
+| Table names | MySQL ignores case | `Order` ≠ `order` | Migrations checked; if `prisma migrate dev` on Windows writes lowercase names, fix them before committing. |
+| File names | `Logo.png` = `logo.png` | Different files | TypeScript rejects wrong-case imports; image paths in `public/` were checked. Keep file names lowercase. |
+| Line endings | CRLF possible | Scripts need LF | `.gitattributes` forces LF for `*.sh` and `nginx.conf`. |
+| Native packages | Windows builds of `sharp`, Prisma | Linux builds | Never copy `node_modules` or `.next`; `update.sh` installs and builds on the server. |
+| Fonts | | | `next/font` downloads Google Fonts at build time: the server needs internet while building. |
+| Memory | 8 GB | 2 GB | `setup-server.sh` adds 2 GB swap; `update.sh` limits the build's memory. |
+| Email | Console when `SMTP_HOST` is empty (dev) | SMTP required | Registration shows "could not send the email" if SMTP breaks: check `pm2 logs`. |
+| Cookies | http://localhost works | Secure cookies: HTTPS only | Always use https://nammawedding.com, never the bare IP. |
+| Photos | `./storage/uploads` | `/var/lib/nammawedding/uploads` | `UPLOAD_DIR`; nightly backup. |
+| Client IP (rate limits) | `unknown` locally | From nginx | nginx overwrites `X-Forwarded-For`; don't put another proxy in front without updating it. |
+| Time zone | IST | Usually UTC | The database stores UTC; pages and emails show Asia/Kolkata time. Backups run on server time. |
+| Process | `npm run dev` | One PM2 process | Keep one process (the data cache lives in memory). |
+
+## 7. Not in this release (decide before or soon after launch)
+
+- **Report a profile** button and an admin **reports queue**: the site tells members to report a profile by
+  sending its ID through the Contact page for now.
+- **Admin user management**: search, block/unblock and delete members from `/admin` (today only profile
+  approval, photo review, plans view, payments and rate-limit unblock exist).
+- **Plan editing in admin**: plans are changed by the seed script for now.

@@ -37,6 +37,7 @@ export default function PlansPage() {
             <PurchaseNotice />
           </Suspense>
         </div>
+        <h2 className="sr-only">Plans and prices</h2>
         <Suspense fallback={<PlanGridSkeleton />}>
           <PlanGrid />
         </Suspense>

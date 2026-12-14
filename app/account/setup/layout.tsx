@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { MotionProvider } from "@/components/motion-provider";
 
 export const metadata: Metadata = {
-  title: "Set up your profile · Nammawedding",
+  title: "Set up your profile",
   robots: { index: false, follow: false },
 };
 

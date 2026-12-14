@@ -38,7 +38,7 @@ export function HowItWorks() {
               <RevealItem as="li" key={s.title} className="group text-center">
                 <div className="relative mx-auto flex size-20 items-center justify-center rounded-full border border-gold/50 bg-card shadow-[0_10px_30px_-12px_rgba(122,30,44,0.35)] transition-transform duration-300 group-hover:-translate-y-1">
                   <s.icon className="size-8 text-primary" aria-hidden="true" />
-                  <span className="absolute -top-1 -right-1 flex size-7 items-center justify-center rounded-full bg-gold font-heading text-sm font-bold text-accent-foreground">
+                  <span className="absolute -top-1 -right-1 flex size-7 items-center justify-center rounded-full bg-gold font-heading text-sm font-semibold text-accent-foreground">
                     {i + 1}
                   </span>
                 </div>

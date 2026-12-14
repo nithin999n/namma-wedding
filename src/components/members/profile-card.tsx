@@ -35,7 +35,13 @@ export function ProfileCard({ p, footer }: { p: Card; footer?: React.ReactNode }
 }
 
 export function ProfileGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">{children}</div>;
+  return (
+    <>
+      {/* Keeps the heading order h1 → h2 → h3 (cards) for screen readers. */}
+      <h2 className="sr-only">Profiles</h2>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">{children}</div>
+    </>
+  );
 }
 
 export function ProfileGridSkeleton() {

@@ -3,7 +3,11 @@ import Link from "next/link";
 import { AuthCard } from "@/components/auth/auth-card";
 import { RegisterForm } from "@/components/auth/register-form";
 
-export const metadata: Metadata = { title: "Create your account" };
+export const metadata: Metadata = {
+  title: "Register free",
+  description: "Create a free Nammawedding profile for yourself or a family member and start finding Kannadiga matches across Karnataka.",
+  alternates: { canonical: "/register" },
+};
 
 export default function RegisterPage() {
   return (

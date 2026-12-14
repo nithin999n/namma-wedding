@@ -9,7 +9,7 @@ export const FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "How do you verify profiles?",
-    a: "Every account verifies its email address with a one-time code. Before a profile appears in search, our team reviews its details and photos and may reject profiles that look fake, incomplete or misleading. Members can also report any profile they are concerned about.",
+    a: "Every account verifies its email address with a one-time code. Before a profile appears in search, our team reviews its details and photos and may reject profiles that look fake, incomplete or misleading. Members can also report any profile they are concerned about by sending us its profile ID.",
   },
   {
     q: "Who can see my phone number and email?",

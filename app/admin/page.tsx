@@ -267,7 +267,7 @@ async function AdminDashboard() {
           )}
         </section>
 
-        <div className="grid gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <section aria-labelledby="members-title" className="space-y-4">
             <h2 id="members-title" className="text-3xl font-semibold">Newest members</h2>
             <div className="overflow-x-auto rounded-2xl border bg-card">

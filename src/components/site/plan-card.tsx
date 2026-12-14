@@ -63,7 +63,7 @@ export function PlanCard({ plan }: { plan: PublicPlan }) {
 
       <ul className="mt-5 flex-1 space-y-3 text-sm">
         {featureRows(plan).map((f) => (
-          <li key={f.label} className={cn("flex gap-2.5", !f.included && "text-muted-foreground/60")}>
+          <li key={f.label} className={cn("flex gap-2.5", !f.included && "text-muted-foreground line-through decoration-muted-foreground/40")}>
             {f.included ? (
               <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             ) : (

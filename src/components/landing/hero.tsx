@@ -13,7 +13,7 @@ export function Hero() {
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_70%_at_20%_10%,transparent_0%,var(--maroon-deep)_80%)]" />
         <Rangoli className="nw-spin-slow absolute -top-40 -right-40 size-[38rem] text-gold opacity-25 sm:-right-24 lg:top-auto lg:-right-48 lg:-bottom-56 lg:size-[52rem]" />
         <Rangoli className="nw-spin-rev absolute -bottom-28 -left-28 size-72 text-gold-soft opacity-15" />
-        <div className="nw-sheen absolute inset-0 bg-[linear-gradient(115deg,transparent_35%,rgba(233,214,168,0.10)_50%,transparent_65%)] bg-[length:250%_100%]" />
+        <div className="nw-sheen absolute inset-y-0 left-0 w-[250%] bg-[linear-gradient(115deg,transparent_35%,rgba(233,214,168,0.10)_50%,transparent_65%)]" />
       </div>
 
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 pt-28 pb-20 sm:px-8 lg:min-h-[44rem] lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:pt-32 lg:pb-24">
@@ -29,7 +29,8 @@ export function Hero() {
               the Namma way.
             </span>
           </h1>
-          <p className="nw-rise max-w-xl text-lg leading-relaxed text-primary-foreground/80 [animation-delay:120ms]">
+          {/* Not animated: on phones this paragraph is the largest text, so it must paint at once (LCP). */}
+          <p className="max-w-xl text-lg leading-relaxed text-primary-foreground/80">
             A matrimony platform for Kannadiga families and everyone who shares our values. Every profile is checked by
             our team before it goes live, and your phone number and email are never shown publicly.
           </p>
