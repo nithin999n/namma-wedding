@@ -37,6 +37,7 @@ const toResult = (p: MockPayload): PaymentResult => ({
  */
 export class MockPaymentProvider implements PaymentProvider {
   readonly name = "mock" as const;
+  readonly testMode = true;
 
   async createOrder(input: CreateOrderInput): Promise<CreatedOrder> {
     return { providerOrderId: `mock_${input.orderId}`, checkoutUrl: `/checkout/test-payment/${input.orderId}` };

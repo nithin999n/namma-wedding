@@ -3,7 +3,8 @@
 Step-by-step checks for search, profile privacy, checkout, contact views, interests, photos and the admin tables.
 
 **Automated tests:**
-- `npm test` runs the photo processing and storage checks. No server is needed.
+- `npm test` runs the photo processing, storage and PayU hash checks. No server is needed.
+- `npm run test:e2e:payu` checks the PayU security rules against a running local app in PayU test mode (see section 3b).
 - `npm run test:e2e:photos` runs the full photo flow against a running local app. Set `BASE_URL` if it isn't on port 3000. It uses and resets the demo members, so it refuses to run against the live site.
 Payments use the **test gateway**: no money moves, and every receipt says "Test payment".
 
@@ -74,6 +75,32 @@ Still logged in as test02.
 6. Refresh the receipt page or press Back. Nothing is charged or activated twice.
 7. Admin → **Payments** shows both orders: one FAILED and one PAID, marked *Test payment*.
 
+## 3b. Checkout with PayU in test mode (local only)
+
+Uses PayU's own test page; no money moves. Never do this on the live server.
+
+1. In `.env` set `PAYMENT_PROVIDER="payu"`, `PAYU_MODE="test"`, `PAYU_KEY="gtKFFx"` and
+   `PAYU_SALT="4R38IvwiV57FwVpsgOvTXBdLE4tHUXFW"` (PayU's public test merchant), then restart `npm run dev`.
+2. Log in as a member without a plan, choose **Gold** and click **Pay ₹1,815**. PayU's checkout opens
+   (merchant "Testpayu"). It may add an *Internet Handling Fee*: that is the shared test merchant's setting.
+3. **UPI success:** UPI → *Enter Any UPI ID* → `anything@payu` → Apply → Proceed. Click the *"Click"* link
+   (it opens PayU's simulator) and press **Success**. You come back to **Payment successful** with the PayU
+   payment ID, *Paid by UPI* and no GST, and the "membership is active" email is printed in the terminal.
+   - If the browser shows a connection error on `testtxncdn.payubiz.in`, that is PayU's test server. Just open
+     `http://localhost:3000/checkout/<Transaction Id shown on PayU's page>` (it is our order ID): the order
+     page asks PayU's Verify API and activates the membership.
+4. **UPI failure:** same, but choose a failure in the simulator. You see **Payment not completed** with the
+   bank's reason and **Try again**. No membership.
+5. **Cards:** test card `5123 4567 8901 2346`, 05/30, CVV 123, OTP 123456. PayU's *shared* test merchant
+   currently declines cards ("Preferred Gateway not set", error E800), so this only shows the failure page.
+   Your own PayU test keys may allow cards.
+6. **Cancel:** press PayU's **Back** and cancel. You see **Payment not completed** and **Try again**.
+7. Admin → **Payments** shows each order with *PayU*, the status, and the PayU ID.
+8. Run `npm run test:e2e:payu`. It checks that a tampered or merely signed browser return never activates
+   anything, that webhooks need PayU's hash and never activate twice, that wrong amounts are refused, and
+   that other members and non-admins can't see the payments.
+9. Set `PAYMENT_PROVIDER="mock"` again when you are done.
+
 ## 4. Paid member: full profile and contact views
 
 Logged in as test02, now Gold with 50 contact views.
@@ -114,8 +141,10 @@ Log in as the admin and open **/admin**.
 
 1. **Payments:** date, member, plan, amount, status (PAID / FAILED / PENDING), *Test payment* badge, order ID and payment ID.
 2. **Active memberships:** member, plan, valid from–to, and contacts used out of the limit.
-3. The dashboard totals (paid members, revenue) include the test payments.
-4. The admin opening /search, /matches or a profile is sent back to /admin.
+3. **Paid members** counts test memberships too, but **Revenue** leaves out test payments (mock or PayU test mode).
+4. A PayU row shows *PayU*, the payment status and PayU's own status (*captured*, *userCancelled*…), the method,
+   and **PayU ID** (PayU's transaction ID, the "mihpayid"). Our order ID is also PayU's *txnid*.
+5. The admin opening /search, /matches or a profile is sent back to /admin.
 
 ## 8. Access rules
 

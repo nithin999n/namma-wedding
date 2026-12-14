@@ -28,7 +28,8 @@ export async function getDashboardStats(now = new Date()): Promise<DashboardStat
     db.photo.count({ where: { status: "PENDING" } }),
     db.report.count({ where: { status: "OPEN" } }),
     db.subscription.groupBy({ by: ["userId"], where: { status: "ACTIVE", endsAt: { gt: now } } }),
-    db.payment.aggregate({ where: { status: "SUCCESS" }, _sum: { amountPaise: true } }),
+    // Real money only: payments made through a test gateway (mock, PayU test mode) are left out.
+    db.payment.aggregate({ where: { status: "SUCCESS", order: { isTest: false } }, _sum: { amountPaise: true } }),
   ]);
 
   return {

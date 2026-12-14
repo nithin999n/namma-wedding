@@ -7,8 +7,8 @@ import { formatRupees } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 import type { AuthUser } from "@/server/auth/session";
 import { assertCanPurchase } from "@/server/services/membership.service";
-import { getPaymentProvider, isTestGateway, MockPaymentProvider, paymentsEnabled } from "@/server/providers/payment";
-import type { PaymentResult } from "@/server/providers/payment";
+import { getPaymentProvider, MockPaymentProvider, paymentsEnabled } from "@/server/providers/payment";
+import type { CheckoutForm, PaymentResult } from "@/server/providers/payment";
 import { sendNotification } from "@/server/providers/email";
 import { membershipActivatedEmail } from "@/server/emails/notification-emails";
 import { Prisma } from "@/generated/prisma/client";
@@ -31,7 +31,10 @@ const dateIN = (d: Date) =>
 // ─── Create order ───────────────────────────────────────────
 
 /** Starts a purchase: checks eligibility, creates the Order and asks the gateway where to pay. */
-export async function createOrderForPlan(user: AuthUser, planCode: string): Promise<{ orderId: string; checkoutUrl: string }> {
+export async function createOrderForPlan(
+  user: AuthUser,
+  planCode: string,
+): Promise<{ orderId: string; checkoutUrl: string; form: CheckoutForm | null }> {
   await assertCanPurchase(user);
   if (!paymentsEnabled()) {
     throw new AppError(ErrorCode.PAYMENTS_UNAVAILABLE, "Online payments are not open yet. Please check back soon.", 503);
@@ -48,18 +51,35 @@ export async function createOrderForPlan(user: AuthUser, planCode: string): Prom
     contactViewLimit: plan.contactViewLimit,
   };
   const order = await db.order.create({
-    data: { userId: user.id, planId: plan.id, amountPaise: plan.pricePaise, provider: provider.name, planSnapshot: snapshot },
+    data: {
+      userId: user.id,
+      planId: plan.id,
+      amountPaise: plan.pricePaise,
+      provider: provider.name,
+      isTest: provider.testMode,
+      planSnapshot: snapshot,
+    },
     select: { id: true },
   });
-  const profile = await db.profile.findUnique({ where: { userId: user.id }, select: { firstName: true, lastName: true } });
+  const [profile, contact] = await Promise.all([
+    db.profile.findUnique({ where: { userId: user.id }, select: { firstName: true, lastName: true } }),
+    db.user.findUnique({ where: { id: user.id }, select: { phone: true } }),
+  ]);
   const created = await provider.createOrder({
     orderId: order.id,
     amountPaise: plan.pricePaise,
-    customer: { id: user.id, email: user.email, name: profile ? `${profile.firstName} ${profile.lastName}` : user.email },
+    productInfo: `Nammawedding ${plan.name} membership`,
+    customer: {
+      id: user.id,
+      email: user.email,
+      name: profile ? `${profile.firstName} ${profile.lastName}` : "Member",
+      phone: contact?.phone ?? null,
+    },
     returnUrl: `${siteUrl()}/checkout/${order.id}`,
+    callbackUrl: `${siteUrl()}/api/v1/payments/return/${provider.name}`,
   });
   await db.order.update({ where: { id: order.id }, data: { providerOrderId: created.providerOrderId } });
-  return { orderId: order.id, checkoutUrl: created.checkoutUrl };
+  return { orderId: order.id, checkoutUrl: created.checkoutUrl, form: created.form ?? null };
 }
 
 // ─── Apply a gateway result (webhook or verify call) ────────
@@ -113,7 +133,15 @@ export async function applyPaymentResult(provider: string, result: PaymentResult
       where: { id: order.id, status: { in: ["CREATED", "FAILED"] } },
       data: { status: "PAID", paidAt: new Date() },
     });
-    if (paid.count !== 1) return "RECORDED" as const;
+    if (paid.count !== 1) {
+      const other = await tx.payment.count({
+        where: { orderId: order.id, status: "SUCCESS", providerPaymentId: { not: result.providerPaymentId } },
+      });
+      if (other > 0) {
+        console.error(`[payments] order ${order.id} has a second successful ${provider} payment ${result.providerPaymentId}: refund it in the gateway dashboard`);
+      }
+      return "RECORDED" as const;
+    }
 
     const snap = snapshotSchema.parse(order.planSnapshot);
     const now = new Date();
@@ -150,6 +178,7 @@ async function notifyActivated(orderId: string): Promise<void> {
       planSnapshot: true,
       user: { select: { email: true, profile: { select: { firstName: true } } } },
       subscription: { select: { endsAt: true, contactViewLimit: true } },
+      payments: { where: { status: "SUCCESS" }, orderBy: { createdAt: "desc" }, take: 1, select: { providerPaymentId: true } },
     },
   });
   const snap = snapshotSchema.parse(o.planSnapshot);
@@ -162,6 +191,7 @@ async function notifyActivated(orderId: string): Promise<void> {
       endsOn: o.subscription ? dateIN(o.subscription.endsAt) : "",
       contactViewLimit: o.subscription?.contactViewLimit ?? snap.contactViewLimit,
       orderId: o.id,
+      paymentId: o.payments[0]?.providerPaymentId ?? null,
     }),
   );
 }
@@ -203,14 +233,61 @@ export async function processWebhook(providerName: string, rawBody: string, head
   return { duplicate: false, outcome };
 }
 
-/** The "verify call": asks the gateway about an order still waiting for payment, and applies the answer. */
-export async function verifyOrder(orderId: string): Promise<void> {
+/**
+ * The "verify call": asks the gateway (server to server) about an order still waiting for payment, and
+ * applies the answer. Returns false if the gateway could not be reached; the page then shows "pending"
+ * and the next visit (or the webhook) settles it.
+ */
+export async function verifyOrder(orderId: string, opts: { includeFailed?: boolean } = {}): Promise<boolean> {
   const order = await db.order.findUnique({ where: { id: orderId }, select: { status: true, provider: true, providerOrderId: true } });
-  if (!order || order.status !== "CREATED" || !order.providerOrderId) return;
+  const open = order?.status === "CREATED" || (opts.includeFailed === true && order?.status === "FAILED");
+  if (!order || !open || !order.providerOrderId) return true;
+  if (!paymentsEnabled()) return true;
   const provider = getPaymentProvider();
-  if (provider.name !== order.provider) return;
-  const result = await provider.verifyPayment(order.providerOrderId);
-  if (result) await applyPaymentResult(provider.name, result);
+  if (provider.name !== order.provider) return true;
+  try {
+    const result = await provider.verifyPayment(order.providerOrderId);
+    if (result) await applyPaymentResult(provider.name, result);
+    return true;
+  } catch (err) {
+    console.error(`[payments] ${provider.name} verify failed for order ${orderId}:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+/**
+ * The gateway sent the member back (PayU POSTs to surl/furl through the browser). The browser post is
+ * never trusted on its own: its hash must check out, and a success only counts once the gateway
+ * confirms it server to server (Verify Payment API). Failures and pending states from a correctly
+ * signed post are recorded directly, since they never grant anything. Returns our order ID, for the
+ * redirect to the receipt / "try again" page.
+ */
+export async function processGatewayReturn(providerName: string, rawBody: string): Promise<string | null> {
+  const provider = getPaymentProvider();
+  if (provider.name !== providerName || !provider.handleReturn) return null;
+  const back = provider.handleReturn(rawBody);
+  if (!back.providerOrderId) return null;
+  const order = await db.order.findUnique({
+    where: { provider_providerOrderId: { provider: provider.name, providerOrderId: back.providerOrderId } },
+    select: { id: true },
+  });
+  if (!order) {
+    console.warn(`[payments] ${provider.name} return for unknown order`);
+    return null;
+  }
+  if (!back.result) {
+    console.warn(`[payments] ${provider.name} return for order ${order.id} failed the hash check; asking the gateway instead`);
+    await verifyOrder(order.id, { includeFailed: true });
+    return order.id;
+  }
+  if (back.result.status === "SUCCESS") {
+    // A member can retry on PayU's page with the same txnid, so the order may already be FAILED
+    // from an earlier attempt's webhook.
+    await verifyOrder(order.id, { includeFailed: true });
+  } else {
+    await applyPaymentResult(provider.name, back.result);
+  }
+  return order.id;
 }
 
 // ─── Test gateway ───────────────────────────────────────────
@@ -249,6 +326,28 @@ export interface OrderSummary {
   membership: { startsAt: Date; endsAt: Date; contactViewLimit: number } | null;
   member: { name: string; email: string; profileCode: string | null };
   testPayment: boolean;
+  /** "PayU" etc., for the receipt. */
+  gatewayName: string;
+  /** The latest attempt on an unpaid order: whether the member cancelled, and the bank's message. */
+  lastAttempt: { status: "SUCCESS" | "FAILED" | "PENDING" | "REFUNDED"; cancelled: boolean; message: string | null } | null;
+}
+
+/** The payment that activated the order: the earliest full-amount success (payments are listed newest first). */
+function paidBy<P extends { status: string; amountPaise: number }>(payments: P[], orderAmountPaise: number): P | undefined {
+  return payments.findLast((p) => p.status === "SUCCESS" && p.amountPaise === orderAmountPaise);
+}
+
+export const GATEWAY_NAMES: Record<string, string> = { mock: "Test gateway", payu: "PayU", cashfree: "Cashfree" };
+
+const auditSchema = z.object({ unmappedstatus: z.string().optional(), error_Message: z.string().optional(), field9: z.string().optional() }).loose();
+
+/** The bank's reason for a failure, when it says something more useful than "no error". */
+function attemptInfo(p: { status: NonNullable<OrderSummary["lastAttempt"]>["status"]; rawResponse: unknown }): NonNullable<OrderSummary["lastAttempt"]> {
+  const raw = auditSchema.safeParse(p.rawResponse).data;
+  const unmapped = (raw?.unmappedstatus ?? "").toLowerCase();
+  const msg = (raw?.error_Message || raw?.field9 || "").trim();
+  const useful = msg && !/^(no error|transaction (is |completed )?successful(ly)?)\.?$/i.test(msg) ? msg.slice(0, 160) : null;
+  return { status: p.status, cancelled: unmapped === "usercancelled" || unmapped === "dropped", message: useful };
 }
 
 /**
@@ -270,12 +369,14 @@ export async function getOrderForMember(userId: string, orderId: string): Promis
       provider: true,
       createdAt: true,
       paidAt: true,
-      payments: { where: { status: "SUCCESS" }, orderBy: { createdAt: "desc" }, take: 1, select: { providerPaymentId: true, method: true } },
+      isTest: true,
+      payments: { orderBy: { createdAt: "desc" }, select: { providerPaymentId: true, method: true, status: true, amountPaise: true, rawResponse: true } },
       subscription: { select: { startsAt: true, endsAt: true, contactViewLimit: true } },
       user: { select: { email: true, profile: { select: { firstName: true, lastName: true, profileCode: true } } } },
     },
   });
   const p = o.user.profile;
+  const paid = paidBy(o.payments, o.amountPaise);
   return {
     id: o.id,
     status: o.status,
@@ -283,11 +384,13 @@ export async function getOrderForMember(userId: string, orderId: string): Promis
     plan: snapshotSchema.parse(o.planSnapshot),
     createdAt: o.createdAt,
     paidAt: o.paidAt,
-    paymentId: o.payments[0]?.providerPaymentId ?? null,
-    paymentMethod: o.payments[0]?.method ?? null,
+    paymentId: paid?.providerPaymentId ?? null,
+    paymentMethod: paid?.method ?? null,
     membership: o.subscription,
     member: { name: p ? `${p.firstName} ${p.lastName}` : o.user.email, email: o.user.email, profileCode: p?.profileCode ?? null },
-    testPayment: o.provider === "mock" && isTestGateway(),
+    testPayment: o.isTest,
+    gatewayName: GATEWAY_NAMES[o.provider] ?? o.provider,
+    lastAttempt: o.payments[0] ? attemptInfo(o.payments[0]) : null,
   };
 }
 
@@ -309,8 +412,22 @@ export interface AdminPaymentRow {
   orderStatus: string;
   paymentStatus: string | null;
   paymentId: string | null;
+  /** The gateway's own reference for the order (PayU txnid). */
+  providerOrderId: string | null;
   provider: string;
+  gatewayName: string;
+  isTest: boolean;
+  paymentMethod: string | null;
+  /** The gateway's detailed status, e.g. PayU's unmappedstatus ("captured", "userCancelled"). */
+  gatewayStatus: string | null;
+  attempts: number;
+  /** More than one means money was taken more than once for one order (or a wrong amount): check and refund extras. */
+  successfulPayments: number;
 }
+
+/** The payment that paid the order, else the latest attempt. Payments newest first. */
+const shown = <P extends { status: string; amountPaise: number }>(r: { amountPaise: number; payments: P[] }): P | undefined =>
+  paidBy(r.payments, r.amountPaise) ?? r.payments[0];
 
 /** Recent orders that reached the gateway (abandoned checkouts with no payment attempt are left out). */
 export async function listPaymentsForAdmin(limit = 50): Promise<AdminPaymentRow[]> {
@@ -324,9 +441,11 @@ export async function listPaymentsForAdmin(limit = 50): Promise<AdminPaymentRow[
       amountPaise: true,
       status: true,
       provider: true,
+      providerOrderId: true,
+      isTest: true,
       planSnapshot: true,
       user: { select: { email: true, profile: { select: { profileCode: true } } } },
-      payments: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, providerPaymentId: true } },
+      payments: { orderBy: { createdAt: "desc" }, select: { status: true, providerPaymentId: true, method: true, amountPaise: true, rawResponse: true } },
     },
   });
   return rows.map((r) => ({
@@ -337,9 +456,16 @@ export async function listPaymentsForAdmin(limit = 50): Promise<AdminPaymentRow[
     planName: snapshotSchema.safeParse(r.planSnapshot).data?.name ?? "—",
     amountPaise: r.amountPaise,
     orderStatus: r.status,
-    paymentStatus: r.payments[0]?.status ?? null,
-    paymentId: r.payments[0]?.providerPaymentId ?? null,
+    paymentStatus: shown(r)?.status ?? null,
+    paymentId: shown(r)?.providerPaymentId ?? null,
+    providerOrderId: r.providerOrderId,
     provider: r.provider,
+    gatewayName: GATEWAY_NAMES[r.provider] ?? r.provider,
+    isTest: r.isTest,
+    paymentMethod: shown(r)?.method ?? null,
+    gatewayStatus: auditSchema.safeParse(shown(r)?.rawResponse).data?.unmappedstatus ?? null,
+    attempts: r.payments.length,
+    successfulPayments: r.payments.filter((p) => p.status === "SUCCESS").length,
   }));
 }
 

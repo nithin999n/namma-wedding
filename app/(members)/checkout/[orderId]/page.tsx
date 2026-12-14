@@ -19,11 +19,22 @@ export const metadata: Metadata = { title: "Payment" };
 const dateTime = (d: Date) =>
   new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(d);
 
+const METHOD_LABELS: Record<string, string> = {
+  upi: "UPI",
+  card: "Card",
+  netbanking: "Net banking",
+  wallet: "Wallet",
+  emi: "EMI",
+  paylater: "Pay later",
+  test: "Test payment",
+};
+
 /** Receipt: business name, address, plan, amount, date and order ID. Prices are final; no tax lines. */
 function Receipt({ o }: { o: OrderSummary }) {
   const rows: Array<[string, string]> = [
     ["Order ID", o.id],
-    ["Payment ID", o.paymentId ?? "—"],
+    ["Payment ID", o.paymentId ? `${o.paymentId} (${o.gatewayName})` : "—"],
+    ...(o.paymentMethod ? ([["Paid by", METHOD_LABELS[o.paymentMethod] ?? o.paymentMethod]] as Array<[string, string]>) : []),
     ["Date", o.paidAt ? dateTime(o.paidAt) : dateTime(o.createdAt)],
     ["Member", `${o.member.name}${o.member.profileCode ? ` (${o.member.profileCode})` : ""}`],
     ["Email", o.member.email],
@@ -85,8 +96,40 @@ function Receipt({ o }: { o: OrderSummary }) {
   );
 }
 
+/** What to tell a member whose order is not paid: cancelled, failed, still with the bank, or not started. */
+function notPaidCopy(o: OrderSummary): { title: string; body: string; failed: boolean } {
+  const a = o.lastAttempt;
+  if (o.status === "EXPIRED") {
+    return { failed: true, title: "This order has expired", body: "No money was taken and no membership was activated. You can start again in a minute." };
+  }
+  if (a?.cancelled) {
+    // PayU reports both "member pressed cancel" and some bank declines as userCancelled, so stay neutral.
+    return {
+      failed: true,
+      title: "Payment not completed",
+      body: "The payment was cancelled or not approved, so nothing was charged. Your plan is still waiting for you whenever you are ready.",
+    };
+  }
+  if (o.status === "FAILED") {
+    return {
+      failed: true,
+      title: "Payment did not go through",
+      body: "No membership was activated. This happens sometimes with a wrong OTP, a bank timeout or a limit on your card. Please try again, or use another method like UPI. If money left your account, your bank returns it automatically within 5 to 7 working days.",
+    };
+  }
+  if (a?.status === "PENDING") {
+    return {
+      failed: false,
+      title: "Your bank is still confirming",
+      body: "We are waiting for your bank to confirm this payment. This usually takes a few minutes. Refresh this page shortly; your membership starts as soon as it is confirmed. Please do not pay again for now.",
+    };
+  }
+  return { failed: false, title: "Waiting for your payment", body: "We have not received a payment for this order yet." };
+}
+
 function NotPaid({ o }: { o: OrderSummary }) {
-  const failed = o.status === "FAILED" || o.status === "EXPIRED";
+  const { title, body, failed } = notPaidCopy(o);
+  const pending = o.lastAttempt?.status === "PENDING" && o.status === "CREATED";
   return (
     <div className="mx-auto max-w-lg space-y-5 rounded-3xl border bg-card p-6 text-center sm:p-10">
       {failed ? (
@@ -94,17 +137,22 @@ function NotPaid({ o }: { o: OrderSummary }) {
       ) : (
         <ClockIcon className="mx-auto size-12 text-primary" aria-hidden="true" />
       )}
-      <h1 className="text-3xl font-semibold">{failed ? "Payment did not go through" : "Waiting for your payment"}</h1>
-      <p className="text-sm text-muted-foreground">
-        {failed
-          ? "No membership was activated. If money left your account, it is returned automatically by your bank, or contact us with the Order ID."
-          : "We have not received a payment for this order yet."}
-      </p>
+      <h1 className="text-3xl font-semibold">{title}</h1>
+      <p className="text-sm text-muted-foreground">{body}</p>
+      {failed && o.lastAttempt?.message ? (
+        <p className="rounded-xl bg-secondary/70 px-4 py-3 text-sm">Reason from the bank: {o.lastAttempt.message}</p>
+      ) : null}
       <p className="font-mono text-xs break-all text-muted-foreground">Order ID: {o.id}</p>
       <div className="flex flex-wrap justify-center gap-3">
-        <Button asChild className="h-11 rounded-full px-6">
-          <Link href={`/checkout?plan=${o.plan.code}`}>{failed ? "Try again" : "Pay now"}</Link>
-        </Button>
+        {pending ? (
+          <Button asChild className="h-11 rounded-full px-6">
+            <Link href={`/checkout/${o.id}`} prefetch={false}>Check again</Link>
+          </Button>
+        ) : (
+          <Button asChild className="h-11 rounded-full px-6">
+            <Link href={`/checkout?plan=${o.plan.code}`}>{failed ? "Try again" : "Pay now"}</Link>
+          </Button>
+        )}
         <Button asChild variant="outline" className="h-11 rounded-full px-6">
           <Link href="/contact">Contact us</Link>
         </Button>

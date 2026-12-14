@@ -12,7 +12,7 @@ import { formatRupees } from "@/lib/money";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { formatDuration, getActivePlans } from "@/server/services/plan.service";
 import { getActiveSubscription, getPurchaseEligibility } from "@/server/services/membership.service";
-import { isTestGateway, paymentsEnabled } from "@/server/providers/payment";
+import { isMockGateway, isTestGateway, paymentsEnabled } from "@/server/providers/payment";
 
 export const metadata: Metadata = { title: "Checkout" };
 
@@ -74,10 +74,15 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
               {isTestGateway() ? (
                 <p className="flex items-start gap-2 rounded-xl border border-dashed border-gold p-3 text-xs text-foreground/80">
                   <FlaskConicalIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                  Test mode: the next page simulates a payment. No money is charged.
+                  {isMockGateway()
+                    ? "Test mode: the next page simulates a payment. No money is charged."
+                    : "Test mode: PayU's test page opens. Pay with a PayU test card or test UPI ID. No money is charged."}
                 </p>
               ) : null}
               <PayButton planCode={plan.code} label={`Pay ${formatRupees(plan.pricePaise)}`} />
+              {!isMockGateway() ? (
+                <p className="text-center text-xs text-muted-foreground">You will pay securely on PayU (UPI, cards, net banking or wallets).</p>
+              ) : null}
             </>
           )}
           <RefundNote className="text-left text-xs" />

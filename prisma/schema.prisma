@@ -421,8 +421,9 @@ model Order {
   amountPaise     Int
   currency        String      @default("INR") @db.VarChar(3)
   status          OrderStatus @default(CREATED)
-  provider        String      @db.VarChar(20) // "mock" | "cashfree" ...
-  providerOrderId String?     @db.VarChar(100)
+  provider        String      @db.VarChar(20) // "mock" | "payu" | "cashfree"
+  providerOrderId String?     @db.VarChar(100) // PayU: the txnid (= our order id)
+  isTest          Boolean     @default(false) // paid through a test gateway: no money moved
   planSnapshot    Json // plan name/price/duration/limits at purchase time
   paidAt          DateTime?
   createdAt       DateTime    @default(now())

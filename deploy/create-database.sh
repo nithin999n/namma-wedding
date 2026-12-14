@@ -83,8 +83,12 @@ STORAGE_DRIVER="local"
 # Member photos live outside the code folder, so deploys never delete them.
 UPLOAD_DIR="/var/lib/nammawedding/uploads"
 PAYMENT_PROVIDER="mock"
-# "true" lets the test gateway activate memberships for free on this server. Testing only.
+# "true" lets a test gateway (mock, or PayU in test mode) activate memberships for free on this server. Testing only.
 ALLOW_MOCK_PAYMENTS="false"
+# PayU: fill in the LIVE key and salt from the PayU dashboard, then set PAYMENT_PROVIDER="payu" and PAYU_MODE="live".
+PAYU_KEY=""
+PAYU_SALT=""
+PAYU_MODE="live"
 
 # Used once by `npm run db:seed:prod` to create the admin. Remove ADMIN_PASSWORD after seeding.
 ADMIN_EMAIL="FILL_IN_ADMIN_EMAIL"

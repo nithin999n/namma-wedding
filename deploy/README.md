@@ -289,6 +289,38 @@ To get back just one member's photos, restoring the database alone is not needed
 re-run `sudo bash ~/deploy/setup-server.sh`. Your server needs this once to start backing up photos (added 13 December 2026). `update.sh` refreshes itself on every deploy. `nginx.conf`
 changes: repeat step 11.
 
+## 14. Online payments with PayU (only once the live keys arrive)
+
+The site runs with `PAYMENT_PROVIDER="mock"` until PayU sends the **live** key and salt. Do **not** set
+`PAYMENT_PROVIDER="payu"` on this server with test keys: test payments activate memberships for free.
+
+1. **PayU Dashboard → Developers → API keys** (live mode): copy the **Key** and the **Salt**.
+2. **PayU Dashboard → Developers → Webhooks → Create Webhook**: Type **Payments**, URL
+   `https://nammawedding.com/api/v1/payments/webhook/payu`. Create one for the event **Successful** and
+   one for **Failed**. Do not add Refund or Dispute webhooks (they are unsigned, so the site refuses them).
+3. In PayU's settings, make sure **no convenience / internet handling fee** is added for the customer. The
+   site promises "Final price, no hidden charges". (PayU's shared test merchant adds one, so test pages
+   show it; the live account must not.)
+4. On the server: `sudo nano /var/www/nammawedding/shared/.env` and set
+   ```
+   PAYMENT_PROVIDER="payu"
+   PAYU_KEY="<live key>"
+   PAYU_SALT="<live salt>"
+   PAYU_MODE="live"
+   ALLOW_MOCK_PAYMENTS="false"
+   ```
+   then `sudo -iu nammawedding pm2 restart nammawedding --update-env`.
+5. Buy the cheapest plan yourself with a real UPI payment, check the receipt, the "membership is active"
+   email and Admin → Payments (PayU ID, status *captured*). Refund it from the PayU dashboard if you like.
+
+How it is protected: the browser's return from PayU is never trusted on its own. PayU's signature (hash,
+made with the secret salt) must match, and a success only counts once PayU's Verify Payment API confirms
+it server to server, or a signed webhook arrives. Each order can turn into a membership only once. If a
+member closes the tab after paying, the webhook (or their next visit to the order page) still activates it.
+
+If Admin → Payments shows **"2 successful payments: check and refund extras"**, PayU took money twice
+for one order: refund the extra payment from the PayU dashboard (search by the PayU ID).
+
 ## Troubleshooting
 
 **`npm ci` / `prisma generate` says `DATABASE_URL` is missing:** run

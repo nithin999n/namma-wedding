@@ -7,14 +7,14 @@ import { formatRupees } from "@/lib/money";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { AppError } from "@/server/http";
 import { getOrderForMember } from "@/server/services/payment.service";
-import { isTestGateway } from "@/server/providers/payment";
+import { isMockGateway } from "@/server/providers/payment";
 
 export const metadata: Metadata = { title: "Test payment" };
 
 async function TestPayment({ params }: { params: PageProps<"/checkout/test-payment/[orderId]">["params"] }) {
   const auth = await requireMemberPage();
   const { orderId } = await params;
-  if (!isTestGateway()) notFound();
+  if (!isMockGateway()) notFound();
   const order = await getOrderForMember(auth.id, orderId).catch((e: unknown) => {
     if (e instanceof AppError) notFound();
     throw e;

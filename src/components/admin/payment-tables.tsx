@@ -13,13 +13,20 @@ const ORDER_TONE: Record<string, string> = {
   EXPIRED: "bg-muted text-foreground/70",
 };
 
+const PAYMENT_TONE: Record<string, string> = {
+  SUCCESS: "text-emerald-800",
+  FAILED: "text-red-800",
+  PENDING: "text-[#6b5414]",
+  REFUNDED: "text-foreground/70",
+};
+
 const th = "px-4 py-3 font-semibold";
 const td = "px-4 py-3 align-top";
 
 export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
   return (
     <div className="overflow-x-auto rounded-2xl border bg-card">
-      <table className="w-full min-w-[52rem] text-left text-sm">
+      <table className="w-full min-w-[60rem] text-left text-sm">
         <thead>
           <tr className="border-b bg-secondary/60">
             <th scope="col" className={th}>Date</th>
@@ -27,7 +34,8 @@ export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
             <th scope="col" className={th}>Plan</th>
             <th scope="col" className={th}>Amount</th>
             <th scope="col" className={th}>Status</th>
-            <th scope="col" className={th}>Order / payment ID</th>
+            <th scope="col" className={th}>Gateway</th>
+            <th scope="col" className={th}>Order / transaction IDs</th>
           </tr>
         </thead>
         <tbody>
@@ -42,17 +50,39 @@ export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
               <td className={cn(td, "font-semibold whitespace-nowrap")}>{formatRupees(r.amountPaise)}</td>
               <td className={td}>
                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ORDER_TONE[r.orderStatus] ?? "bg-muted")}>{r.orderStatus}</span>
-                {r.provider === "mock" ? <span className="mt-1 block text-xs text-muted-foreground">Test payment</span> : null}
+                {r.isTest ? <span className="mt-1 block text-xs font-semibold text-primary">Test, no money</span> : null}
+              </td>
+              <td className={cn(td, "text-xs")}>
+                <span className="block font-semibold">{r.gatewayName}</span>
+                {r.paymentStatus ? (
+                  <span className={cn("block font-semibold", PAYMENT_TONE[r.paymentStatus])}>
+                    {r.paymentStatus}
+                    {r.gatewayStatus ? <span className="font-normal text-muted-foreground"> · {r.gatewayStatus}</span> : null}
+                  </span>
+                ) : null}
+                {r.paymentMethod ? <span className="block text-muted-foreground">{r.paymentMethod}</span> : null}
+                {r.attempts > 1 ? <span className="block text-muted-foreground">{r.attempts} attempts</span> : null}
+                {r.successfulPayments > 1 ? (
+                  <span className="mt-1 block font-semibold text-red-800">{r.successfulPayments} successful payments: check and refund extras</span>
+                ) : null}
               </td>
               <td className={cn(td, "font-mono text-xs break-all text-muted-foreground")}>
-                {r.orderId}
-                {r.paymentId ? <span className="block">{r.paymentId}</span> : null}
+                <span className="block" title="Our order ID">{r.orderId}</span>
+                {r.providerOrderId && r.providerOrderId !== r.orderId ? (
+                  <span className="block" title="Gateway order reference">Ref {r.providerOrderId}</span>
+                ) : null}
+                {r.paymentId ? (
+                  <span className="block text-foreground" title={`${r.gatewayName} transaction ID`}>
+                    {r.provider === "payu" ? "PayU ID " : "Txn "}
+                    {r.paymentId}
+                  </span>
+                ) : null}
               </td>
             </tr>
           ))}
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No payments yet.</td>
+              <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">No payments yet.</td>
             </tr>
           ) : null}
         </tbody>
