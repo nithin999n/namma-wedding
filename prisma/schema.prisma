@@ -51,11 +51,14 @@ enum OtpPurpose {
   PASSWORD_RESET
 }
 
+/// No pre-approval: a profile goes LIVE as soon as the member publishes it. The team monitors
+/// profiles and acts on reports: HIDDEN (out of search until an admin restores it; also set
+/// automatically after reports from several members) and BLOCKED (hidden, and the account is blocked).
 enum ProfileStatus {
   DRAFT
-  PENDING_REVIEW
-  APPROVED
-  REJECTED
+  LIVE
+  HIDDEN
+  BLOCKED
 }
 
 enum MaritalStatus {
@@ -117,10 +120,10 @@ enum PhotoVisibility {
   PAID_MEMBERS
 }
 
+/// Photos are live as soon as they are uploaded. An admin can remove one (with a reason the member sees).
 enum PhotoStatus {
-  PENDING
-  APPROVED
-  REJECTED
+  LIVE
+  REMOVED
 }
 
 enum OrderStatus {
@@ -152,10 +155,9 @@ enum InterestStatus {
 
 enum ReportReason {
   FAKE_PROFILE
-  INAPPROPRIATE_CONTENT
-  HARASSMENT
-  SCAM_OR_FRAUD
+  ABUSIVE
   ALREADY_MARRIED
+  INAPPROPRIATE_PHOTO
   OTHER
 }
 
@@ -200,10 +202,10 @@ model User {
   reportsMade       Report[]      @relation("ReportReporter")
   reportsAgainst    Report[]      @relation("ReportReported")
 
-  // Admin review trail
-  reportsResolved  Report[]  @relation("ReportResolver")
-  profilesReviewed Profile[] @relation("ProfileReviewer")
-  photosReviewed   Photo[]   @relation("PhotoReviewer")
+  // Admin moderation trail
+  reportsResolved   Report[]  @relation("ReportResolver")
+  profilesModerated Profile[] @relation("ProfileModerator")
+  photosRemoved     Photo[]   @relation("PhotoRemover")
 
   @@index([status, createdAt])
   @@index([role])
@@ -300,27 +302,30 @@ model Profile {
 
   photoVisibility PhotoVisibility @default(ALL_MEMBERS)
 
-  // Moderation workflow: DRAFT → PENDING_REVIEW → APPROVED / REJECTED
-  status          ProfileStatus @default(DRAFT)
-  wizardStep      Int           @default(0) @db.TinyInt // last completed wizard step
-  rejectionReason String?       @db.VarChar(500)
-  submittedAt     DateTime?
+  // DRAFT → LIVE when the member publishes; an admin (or enough reports) can move it to HIDDEN / BLOCKED.
+  status        ProfileStatus @default(DRAFT)
+  wizardStep    Int           @default(0) @db.TinyInt // last completed wizard step
+  /// Why the profile is hidden or blocked (admin-facing note, e.g. "Hidden automatically after 3 reports").
+  hiddenReason  String?       @db.VarChar(500)
+  /// First time the profile went live. Admins spot-check new profiles by this date.
+  publishedAt   DateTime?
   /// When the member confirmed the details are true and agreed to the profile being shown to members.
-  consentAt       DateTime?
-  reviewedAt      DateTime?
-  reviewedById    String?
+  consentAt     DateTime?
+  /// Last admin decision: hide / block / restore (for profiles approved before Dec 2026, the approval). Null after an automatic hide.
+  moderatedAt   DateTime?
+  moderatedById String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reviewedBy        User?              @relation("ProfileReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  moderatedBy       User?              @relation("ProfileModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
   photos            Photo[]
   partnerPreference PartnerPreference?
 
-  // Search: the hot path is "approved + opposite gender + age range"
+  // Search: the hot path is "live + opposite gender + age range"
   @@index([status, gender, dateOfBirth])
-  @@index([status, submittedAt]) // admin approval queue
+  @@index([status, publishedAt]) // admin "new profiles" list
   @@index([heightCm])
   @@index([maritalStatus])
   @@index([motherTongue])
@@ -330,7 +335,7 @@ model Profile {
   @@index([city])
   @@index([highestEducation])
   @@index([annualIncome])
-  @@index([reviewedById])
+  @@index([moderatedById])
 }
 
 /// Multi-value preferences are JSON string arrays (validated with Zod);
@@ -357,28 +362,28 @@ model PartnerPreference {
   profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
 }
 
-/// Up to 6 per profile (enforced in the service layer); one isPrimary.
+/// Up to 6 per profile (enforced in the service layer); one isPrimary. Live as soon as uploaded.
 model Photo {
-  id              String      @id @default(cuid())
-  profileId       String
-  storageKey      String      @db.VarChar(255) // path/key inside the StorageProvider
-  width           Int         @db.SmallInt
-  height          Int         @db.SmallInt
-  sizeBytes       Int
-  isPrimary       Boolean     @default(false)
-  sortOrder       Int         @default(0) @db.TinyInt
-  status          PhotoStatus @default(PENDING)
-  rejectionReason String?     @db.VarChar(500)
-  reviewedAt      DateTime?
-  reviewedById    String?
-  createdAt       DateTime    @default(now())
+  id            String      @id @default(cuid())
+  profileId     String
+  storageKey    String      @db.VarChar(255) // path/key inside the StorageProvider
+  width         Int         @db.SmallInt
+  height        Int         @db.SmallInt
+  sizeBytes     Int
+  isPrimary     Boolean     @default(false)
+  sortOrder     Int         @default(0) @db.TinyInt
+  status        PhotoStatus @default(LIVE)
+  removedReason String?     @db.VarChar(500) // shown to the member (and emailed) when an admin removes the photo
+  removedAt     DateTime?
+  removedById   String?
+  createdAt     DateTime    @default(now())
 
-  profile    Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  reviewedBy User?   @relation("PhotoReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  removedBy User?   @relation("PhotoRemover", fields: [removedById], references: [id], onDelete: SetNull)
 
   @@index([profileId, status, sortOrder])
-  @@index([status, createdAt]) // admin photo queue
-  @@index([reviewedById])
+  @@index([status, createdAt]) // admin "new photos" list
+  @@index([removedById])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -569,7 +574,7 @@ model Report {
   resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt]) // admin queue
-  @@index([reportedId])
+  @@index([reportedId, status]) // "how many members reported this profile?" (auto-hide)
   @@index([reporterId])
   @@index([resolvedById])
 }

@@ -31,18 +31,18 @@ Payments use the **test gateway**: no money moves, and every receipt says "Test 
 | test04@example.test | NW900004 | Male |
 
 - Odd numbers are women and even numbers are men.
-- test12, test18, test24 and test30 are *In review*, so they never appear in search.
+- test06, test12, test18, test24 and test30 are *Hidden* by the team, so they never appear in search.
 - Use two browsers, or one normal and one private window, so you can be a man and a woman at the same time.
 
 ## 1. Free member: browse and search
 
 Log in as **test02** (free, male).
 
-1. Open **Search**. Only **approved women** appear, 12 per page. Each card shows a photo placeholder, first name, age, profile ID, city, religion and mother tongue.
+1. Open **Search**. Only **live women** appear, 12 per page. Each card shows a photo placeholder, first name, age, profile ID, city, religion and mother tongue.
 2. Try each filter: age from/to, religion (Hindu / Muslim / Christian / Other), marital status, city and education. Every result should match. Clear the filters to get everything back.
 3. If there is more than one page, move between pages. The filters should stay applied.
 4. Open **Matches**. These are suggestions based on test02's partner preferences. If no one fits, a message suggests widening the preferences.
-5. Search for test12 by city or browse all pages: an *In review* profile never appears.
+5. Search for test12 by city or browse all pages: a *Hidden* profile never appears.
 
 ## 2. Free member: profile view
 
@@ -120,7 +120,7 @@ Logged in as test02, now Gold with 50 contact views.
 3. test01 clicks **Accept**. test02 gets an email *"…accepted your interest"*. Both see **Accepted** in their Interests lists.
 4. test01 cannot send interests herself. On any profile she sees **Upgrade to send interest**.
 5. Repeat with **test03** and click **Decline**. test02 sees **Declined** under *Sent*.
-6. A paid member whose own profile is still *In review* cannot send interests. They're asked to wait for approval.
+6. A paid member whose own profile is not published (or is hidden) cannot send interests. They're asked to publish their profile first.
 
 **Unlimited contacts for accepted interests.** Gold Plus, Diamond Plus and both Platinum plans include this.
 
@@ -159,7 +159,7 @@ Use a phone for the camera steps and a computer for drag-and-drop.
 **Upload (test01, My profile → Photos)**
 
 1. Click **Add photos** and choose a JPG.
-   - It shows upload progress, then appears with **Awaiting approval**.
+   - It shows upload progress, then appears straight away (no approval). test02 sees it on Ananya's card at once.
    - The first photo is the **Main photo**.
 2. Drag 2 or 3 photos from your computer onto the Photos box. Each uploads in turn.
 3. On a phone, **Take a photo** opens the camera. An iPhone photo (HEIC) works too.
@@ -176,21 +176,20 @@ Use a phone for the camera steps and a computer for drag-and-drop.
 2. Tap the star on another photo to make it the **Main photo**.
 3. Delete the main photo. The next one becomes the main photo.
 
-**Review (admin, /admin → Photo review queue)**
+**Spot-check and remove (admin, /admin → New photos)**
 
-1. New photos appear here, oldest first.
-2. **Approve** one.
-   - test02 (a man) now sees it on Ananya's search card and profile page.
-   - test03 (a woman) never sees it.
-3. **Reject** one with a reason.
-   - test01 sees **Not approved** with the reason under the photo.
-   - test01 gets an email titled "One of your photos was not approved".
-   - Other members never see the photo.
-4. Photos waiting for approval are never shown to other members. Search shows the initial placeholder until one is approved.
+1. New photos appear here, newest first. They are already live.
+   - test02 (a man) sees them on Ananya's search card and profile page.
+   - test03 (a woman) never sees them.
+2. **Remove photo** on one, pick or type a reason, then **Remove and email member**.
+   - test01 sees **Removed by our team** with the reason under the photo, and can delete it.
+   - test01 gets an email titled "One of your photos was removed".
+   - Other members no longer see the photo. If it was the main photo, the next live photo becomes the main photo.
+3. **Hide** / **Block** on a photo card act on that member's whole profile (see section 10).
 
 **Privacy**
 
-1. test01 → Photos → **Paid members only**. The profile does *not* go back for review.
+1. test01 → Photos → **Paid members only**. The profile stays live.
 2. test02 as a **free** member:
    - Search and the profile show a blurred lock panel, "Photos for paid members", with **Upgrade to see photos**.
    - View page source: no photo address appears at all.
@@ -200,15 +199,44 @@ Use a phone for the camera steps and a computer for drag-and-drop.
 **Photos can't be opened by guessing links**
 
 1. Copy a photo's address (`/api/v1/photos/<id>/lg`) and open it in a private window. The answer is *log in* (401).
-2. Open it as a same-gender member, or before approval. The answer is *not found*.
+2. Open it as a same-gender member, or after the team removed it. The answer is *not found*.
 3. Only `lg` (1200 px) and `th` (400 px) exist. The original upload is never stored, so it can't be served.
 4. Download a served photo and check its properties. It's a WebP with no camera details and no GPS location.
 
 **Where photos appear**
 
-- the member's own dashboard and My profile (with "Awaiting approval" while pending)
+- the member's own dashboard and My profile
 - search and matches cards, and the profile page gallery
-- the admin review queues and the Newest members table
+- the admin New photos list, the reports queue and the Newest members table
+
+## 10. No pre-approval: publishing, reports and moderation
+
+Automated: with `npm run dev` running, `npm run test:e2e:moderation` checks all of this against the demo members.
+
+**Publish (a new member)**
+
+1. Finish profile setup and tick both boxes → **Publish my profile**. The profile is **Live** at once and appears in
+   search for members of the other gender. An email *"Your profile … is live"* arrives.
+2. In **Edit profile**, put a phone number, an email (also "name at gmail dot com") or a website into About me,
+   occupation or partner notes, then save. The field shows *"Please remove phone numbers…"* and nothing is saved.
+   "B.Com", "ASP.NET", years like 2015-2019 and heights are fine.
+3. Clear About me on a live profile and save: refused, a live profile must stay complete.
+4. Women under 18 and men under 21 cannot register, and cannot publish.
+
+**Report (as members)**
+
+1. test02 opens NW900005 → **Report this profile** → choose a reason → **Send report**. "Thank you…" appears.
+   Reporting again is refused. *Something else* needs details.
+2. test04 and test08 report NW900005 too. After the third member, NW900005 is **hidden automatically**: it
+   disappears from search, and opening it gives *not found*. The support inbox gets an email for each report.
+
+**Moderate (admin, /admin)**
+
+1. **Reported profiles**: NW900005 is first, marked hidden, with the 3 reports. **Restore** puts it back live and
+   dismisses the reports; **Keep live** does the same for a reported profile that is still live.
+2. **New profiles (last 7 days)**: one-click **Hide** (out of search; the member is emailed) and **Block** (asks once;
+   the account is blocked and signed out; they cannot log in). **Restore** / **Unblock** undo them.
+3. A hidden member sees *"Your profile is hidden from other members"* on their account and cannot republish it.
 
 ## Clean up after testing locally
 

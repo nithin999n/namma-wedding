@@ -1,16 +1,21 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, ProfileStatus } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { sendNotification } from "@/server/providers/email";
-import { profileApprovedEmail, profileRejectedEmail } from "@/server/emails/notification-emails";
+import { accountBlockedEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How far back the admin's "new profiles" list goes. */
+export const NEW_PROFILE_DAYS = 7;
 
 export interface DashboardStats {
   totalMembers: number;
   newSignups7d: number;
-  pendingProfiles: number;
-  pendingPhotos: number;
+  newProfiles7d: number;
+  newPhotos7d: number;
+  hiddenProfiles: number;
   openReports: number;
   paidMembers: number;
   revenuePaise: number;
@@ -18,14 +23,15 @@ export interface DashboardStats {
 
 /** Headline numbers for the admin dashboard. Admin accounts are never counted as members. */
 export async function getDashboardStats(now = new Date()): Promise<DashboardStats> {
-  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
   const members = { role: "USER" as const, status: { not: "DELETED" as const } };
 
-  const [totalMembers, newSignups7d, pendingProfiles, pendingPhotos, openReports, paid, revenue] = await Promise.all([
+  const [totalMembers, newSignups7d, newProfiles7d, newPhotos7d, hiddenProfiles, openReports, paid, revenue] = await Promise.all([
     db.user.count({ where: members }),
     db.user.count({ where: { ...members, createdAt: { gte: weekAgo } } }),
-    db.profile.count({ where: { status: "PENDING_REVIEW" } }),
-    db.photo.count({ where: { status: "PENDING" } }),
+    db.profile.count({ where: { publishedAt: { gte: weekAgo }, status: { not: "DRAFT" } } }),
+    db.photo.count({ where: { status: "LIVE", createdAt: { gte: weekAgo } } }),
+    db.profile.count({ where: { status: "HIDDEN" } }),
     db.report.count({ where: { status: "OPEN" } }),
     db.subscription.groupBy({ by: ["userId"], where: { status: "ACTIVE", endsAt: { gt: now } } }),
     // Real money only: payments made through a test gateway (mock, PayU test mode) are left out.
@@ -35,17 +41,18 @@ export async function getDashboardStats(now = new Date()): Promise<DashboardStat
   return {
     totalMembers,
     newSignups7d,
-    pendingProfiles,
-    pendingPhotos,
+    newProfiles7d,
+    newPhotos7d,
+    hiddenProfiles,
     openReports,
     paidMembers: paid.length,
     revenuePaise: revenue._sum.amountPaise ?? 0,
   };
 }
 
-// ─── Profile review queue ───────────────────────────────────
+// ─── New profiles (spot-check) ──────────────────────────────
 
-export interface PendingProfile {
+export interface AdminProfile {
   id: string;
   profileCode: string;
   fullName: string;
@@ -59,15 +66,25 @@ export interface PendingProfile {
   highestEducation: string | null;
   aboutMe: string | null;
   email: string;
-  submittedAt: string | null;
+  status: ProfileStatus;
+  /** Why it is hidden or blocked. */
+  hiddenReason: string | null;
+  publishedAt: string | null;
   createdFor: string;
-  /** Main photo (pending or approved) so the reviewer sees who it is. */
+  /** Main live photo, so the admin sees who it is. */
   photoId: string | null;
 }
 
-/** Add to a Profile select: the main photo an admin should see (any status except rejected). */
-const adminPhotoSelect = {
-  photos: { where: { status: { not: "REJECTED" } }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { id: true } },
+/** Add to a Profile select: the main photo an admin should see (removed photos are left out). */
+export const adminPhotoSelect = {
+  photos: { where: { status: "LIVE" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { id: true } },
+} satisfies Prisma.ProfileSelect;
+
+export const adminProfileSelect = {
+  id: true, profileCode: true, firstName: true, lastName: true, gender: true, dateOfBirth: true, city: true,
+  state: true, motherTongue: true, religion: true, occupation: true, highestEducation: true, aboutMe: true,
+  status: true, hiddenReason: true, publishedAt: true, profileCreatedFor: true, user: { select: { email: true } },
+  ...adminPhotoSelect,
 } satisfies Prisma.ProfileSelect;
 
 function ageOn(dob: Date, now: Date): number {
@@ -77,19 +94,8 @@ function ageOn(dob: Date, now: Date): number {
   return age;
 }
 
-/** Oldest submissions first, so nobody waits too long. Admin-only data (includes the member's email). */
-export async function listPendingProfiles(limit = 20, now = new Date()): Promise<PendingProfile[]> {
-  const rows = await db.profile.findMany({
-    where: { status: "PENDING_REVIEW", user: { status: "ACTIVE" } },
-    orderBy: [{ submittedAt: "asc" }, { createdAt: "asc" }],
-    take: limit,
-    select: {
-      id: true, profileCode: true, firstName: true, lastName: true, gender: true, dateOfBirth: true, city: true,
-      state: true, motherTongue: true, religion: true, occupation: true, highestEducation: true, aboutMe: true,
-      submittedAt: true, profileCreatedFor: true, user: { select: { email: true } }, ...adminPhotoSelect,
-    },
-  });
-  return rows.map((r) => ({
+export function toAdminProfile(r: Prisma.ProfileGetPayload<{ select: typeof adminProfileSelect }>, now = new Date()): AdminProfile {
+  return {
     id: r.id,
     profileCode: r.profileCode,
     fullName: `${r.firstName} ${r.lastName}`.trim(),
@@ -103,47 +109,104 @@ export async function listPendingProfiles(limit = 20, now = new Date()): Promise
     highestEducation: r.highestEducation,
     aboutMe: r.aboutMe,
     email: r.user.email,
-    submittedAt: r.submittedAt?.toISOString() ?? null,
+    status: r.status,
+    hiddenReason: r.hiddenReason,
+    publishedAt: r.publishedAt?.toISOString() ?? null,
     createdFor: r.profileCreatedFor,
     photoId: r.photos[0]?.id ?? null,
-  }));
+  };
 }
 
-/** Approve, or reject with a reason the member will see in their account. */
-export async function reviewProfile(params: {
-  adminId: string;
-  profileId: string;
-  decision: "APPROVE" | "REJECT";
-  reason?: string | null;
-}): Promise<void> {
-  const profile = await db.profile.findUnique({ where: { id: params.profileId }, select: { status: true } });
-  if (!profile) throw new AppError(ErrorCode.NOT_FOUND, "Profile not found.", 404);
-  if (profile.status !== "PENDING_REVIEW") {
-    throw new AppError(ErrorCode.CONFLICT, "This profile is no longer waiting for review.", 409);
-  }
-  const reason = params.reason?.trim() || null;
-  if (params.decision === "REJECT" && !reason) {
-    throw new AppError(ErrorCode.VALIDATION_ERROR, "Please give a reason so the member knows what to change.", 400, {
-      fields: { reason: "Required when rejecting" },
-    });
-  }
-  const reviewed = await db.profile.update({
-    where: { id: params.profileId },
-    data: {
-      status: params.decision === "APPROVE" ? "APPROVED" : "REJECTED",
-      rejectionReason: params.decision === "REJECT" ? reason : null,
-      reviewedAt: new Date(),
-      reviewedById: params.adminId,
-    },
-    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
+/**
+ * Profiles published in the last NEW_PROFILE_DAYS days, newest first, for the team to spot-check
+ * (there is no pre-approval). Includes ones already hidden or blocked, so the list shows what was done.
+ */
+export async function listNewProfiles(limit = 50, now = new Date()): Promise<AdminProfile[]> {
+  const since = new Date(now.getTime() - NEW_PROFILE_DAYS * DAY_MS);
+  const rows = await db.profile.findMany({
+    where: { publishedAt: { gte: since }, status: { not: "DRAFT" }, user: { status: { not: "DELETED" } } },
+    orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
+    take: limit,
+    select: adminProfileSelect,
   });
+  return rows.map((r) => toAdminProfile(r, now));
+}
 
-  const recipient = { to: reviewed.user.email, name: reviewed.firstName, profileCode: reviewed.profileCode };
-  sendNotification(
-    params.decision === "APPROVE"
-      ? profileApprovedEmail(recipient)
-      : profileRejectedEmail({ ...recipient, reason: reason ?? "" }),
-  );
+// ─── Hide / block / restore ─────────────────────────────────
+
+export type ModerationAction = "HIDE" | "BLOCK" | "RESTORE";
+
+/**
+ * One-click moderation of a profile:
+ * - HIDE: out of search and matches until restored. The member is emailed; the account still works.
+ * - BLOCK: hidden, and the account is blocked and signed out everywhere.
+ * - RESTORE: back to how it was (live if it was ever published) and the account unblocked. On a live
+ *   profile it just dismisses the open reports ("keep live").
+ * Open reports on the profile are closed: resolved by hide/block, dismissed by restore.
+ */
+export async function moderateProfile(params: { adminId: string; profileId: string; action: ModerationAction }): Promise<{ status: ProfileStatus }> {
+  const profile = await db.profile.findUnique({
+    where: { id: params.profileId },
+    select: {
+      id: true, status: true, publishedAt: true, firstName: true, profileCode: true, userId: true,
+      user: { select: { email: true, role: true, status: true, emailVerifiedAt: true } },
+    },
+  });
+  if (!profile || profile.user.status === "DELETED") throw new AppError(ErrorCode.NOT_FOUND, "Profile not found.", 404);
+  if (profile.user.role === "ADMIN") throw new AppError(ErrorCode.FORBIDDEN, "Admin accounts cannot be moderated here.", 403);
+
+  const now = new Date();
+  const recipient = { to: profile.user.email, name: profile.firstName, profileCode: profile.profileCode };
+  const closeReports = (status: "RESOLVED" | "DISMISSED", note: string) =>
+    db.report.updateMany({
+      where: { reportedId: profile.userId, status: "OPEN" },
+      data: { status, adminNote: note, resolvedById: params.adminId, resolvedAt: now },
+    });
+  const by = { moderatedAt: now, moderatedById: params.adminId };
+
+  if (params.action === "HIDE") {
+    if (profile.status !== "LIVE") {
+      throw new AppError(ErrorCode.CONFLICT, profile.status === "DRAFT" ? "This profile is not published, so it is not shown anyway." : "This profile is already hidden.", 409);
+    }
+    await db.$transaction([
+      db.profile.update({ where: { id: profile.id }, data: { status: "HIDDEN", hiddenReason: "Hidden by our team", ...by } }),
+      closeReports("RESOLVED", "Profile hidden"),
+    ]);
+    sendNotification(profileHiddenEmail(recipient));
+    return { status: "HIDDEN" };
+  }
+
+  if (params.action === "BLOCK") {
+    if (profile.status === "BLOCKED") throw new AppError(ErrorCode.CONFLICT, "This profile is already blocked.", 409);
+    await db.$transaction([
+      db.profile.update({ where: { id: profile.id }, data: { status: "BLOCKED", hiddenReason: "Blocked by our team", ...by } }),
+      // Blocked accounts cannot log in, and every existing session stops working at once.
+      db.user.update({
+        where: { id: profile.userId },
+        data: { status: "BLOCKED", blockedReason: "Profile blocked by our team", tokenVersion: { increment: 1 } },
+      }),
+      closeReports("RESOLVED", "Profile and account blocked"),
+    ]);
+    sendNotification(accountBlockedEmail(recipient));
+    return { status: "BLOCKED" };
+  }
+
+  // RESTORE
+  if (profile.status === "LIVE" || profile.status === "DRAFT") {
+    const { count } = await closeReports("DISMISSED", "Checked: no action needed");
+    if (count === 0) throw new AppError(ErrorCode.CONFLICT, "This profile is not hidden or blocked.", 409);
+    return { status: profile.status };
+  }
+  const status: ProfileStatus = profile.publishedAt ? "LIVE" : "DRAFT";
+  await db.$transaction([
+    db.profile.update({ where: { id: profile.id }, data: { status, hiddenReason: null, ...by } }),
+    ...(profile.user.status === "BLOCKED"
+      ? [db.user.update({ where: { id: profile.userId }, data: { status: profile.user.emailVerifiedAt ? "ACTIVE" : "PENDING_VERIFICATION", blockedReason: null } })]
+      : []),
+    closeReports("DISMISSED", "Profile restored"),
+  ]);
+  sendNotification(profileRestoredEmail({ ...recipient, live: status === "LIVE" }));
+  return { status };
 }
 
 // ─── Recent members and plans (read-only overviews) ─────────
@@ -153,7 +216,7 @@ export interface RecentMember {
   email: string;
   name: string | null;
   profileCode: string | null;
-  profileStatus: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | null;
+  profileStatus: ProfileStatus | null;
   status: "PENDING_VERIFICATION" | "ACTIVE" | "BLOCKED" | "DELETED";
   createdAt: string;
   photoId: string | null;

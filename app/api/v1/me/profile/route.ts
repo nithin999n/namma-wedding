@@ -15,7 +15,7 @@ export const GET = route(async (req: NextRequest) => {
   return res;
 });
 
-/** PATCH /api/v1/me/profile — save the profile form. Editing an approved profile sends it back for review. */
+/** PATCH /api/v1/me/profile — save the profile form. Changes to a live profile show straight away; a live profile must stay complete. */
 export const PATCH = route(async (req: NextRequest) => {
   const auth = await requireUser(req);
   const input = await parseJson(req, profileUpdateSchema);

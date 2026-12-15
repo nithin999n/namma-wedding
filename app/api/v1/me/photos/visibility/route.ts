@@ -7,7 +7,7 @@ import { setPhotoVisibility } from "@/server/services/photo.service";
 
 const schema = z.object({ visibility: z.enum(PHOTO_VISIBILITY) });
 
-/** PATCH /api/v1/me/photos/visibility — { visibility: "ALL_MEMBERS" | "PAID_MEMBERS" }. No new review needed. */
+/** PATCH /api/v1/me/photos/visibility — { visibility: "ALL_MEMBERS" | "PAID_MEMBERS" }. */
 export const PATCH = route(async (req: NextRequest) => {
   const user = await requireUser(req);
   const { visibility } = await parseJson(req, schema);

@@ -65,7 +65,7 @@ Each of the four headers should appear **once**.
 
 1. Home, Plans, About, Contact, Privacy, Terms, Refund pages open; `/anything-wrong` shows the branded 404.
 2. Register a real account with your own email: the code arrives, verification works, profile setup opens.
-3. Log in as the admin: approve that profile. Log in as the member: search and matches work.
+3. Publish that profile: it is live at once. Log in as the admin: it is under **New profiles**. Log in as the member: search and matches work.
 4. Checkout says "Online payments are opening soon" (mock is off). No GST anywhere.
 5. `https://nammawedding.com/robots.txt` and `/sitemap.xml` open; sharing the home link on WhatsApp shows
    the Nammawedding preview image.
@@ -92,8 +92,6 @@ Each of the four headers should appear **once**.
 
 ## 7. Not in this release (decide before or soon after launch)
 
-- **Report a profile** button and an admin **reports queue**: the site tells members to report a profile by
-  sending its ID through the Contact page for now.
-- **Admin user management**: search, block/unblock and delete members from `/admin` (today only profile
-  approval, photo review, plans view, payments and rate-limit unblock exist).
+- **Admin user management**: search and delete members from `/admin`. Hide / block / unblock already work from
+  the New profiles, New photos and Reported profiles lists (no pre-approval since 15 Dec 2026).
 - **Plan editing in admin**: plans are changed by the seed script for now.

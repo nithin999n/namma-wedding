@@ -29,7 +29,7 @@ async function Matches({ searchParams }: { searchParams: PageProps<"/matches">["
       <p className="mb-4 text-sm text-muted-foreground">
         {result.usesPreferences
           ? "Picked using your partner preferences (age, height, religion and marital status). "
-          : "Add partner preferences to get better suggestions. Showing all approved profiles for now. "}
+          : "Add partner preferences to get better suggestions. Showing all live profiles for now. "}
         <Link href="/account/profile/edit#partner" className="font-semibold text-primary underline underline-offset-2">
           Edit preferences
         </Link>
@@ -42,7 +42,7 @@ async function Matches({ searchParams }: { searchParams: PageProps<"/matches">["
         </ProfileGrid>
       ) : (
         <NoResults
-          text="No approved profiles fit your partner preferences right now. Widen them, or browse everyone in Search."
+          text="No profiles fit your partner preferences right now. Widen them, or browse everyone in Search."
           action={{ href: "/search", label: "Search all profiles" }}
         />
       )}
@@ -57,7 +57,7 @@ export default function MatchesPage(props: PageProps<"/matches">) {
       <AccountPageHeading
         eyebrow="Matches"
         title="Recommended for you"
-        intro="Profiles that fit your partner preferences. Only profiles approved by our team are shown."
+        intro="Profiles that fit your partner preferences."
       />
       <Suspense fallback={<ProfileGridSkeleton />}>
         <Matches searchParams={props.searchParams} />

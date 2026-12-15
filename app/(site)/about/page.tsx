@@ -7,13 +7,13 @@ import { business, proprietorLine, site, udyamLine } from "@/lib/site";
 export const metadata: Metadata = {
   title: "About us",
   description:
-    "Nammawedding is a Karnataka-rooted matrimony platform helping Kannadiga families find a life partner through reviewed profiles and privacy-first matchmaking.",
+    "Nammawedding is a Karnataka-rooted matrimony platform helping Kannadiga families find a life partner through email-verified members, active moderation and privacy-first matchmaking.",
   alternates: { canonical: "/about" },
 };
 
 const VALUES = [
   { title: "Marriage, with intent", text: "Nammawedding exists for one purpose: helping people and their families find a life partner for marriage." },
-  { title: "Safety before growth", text: "We review every profile by hand and act on every report, even when that means fewer profiles in search." },
+  { title: "Safety before growth", text: "Our team monitors profiles and acts quickly on reports, even when that means fewer profiles in search." },
   { title: "Privacy by default", text: "Contact details are never public, and members control who can see their photos." },
   { title: "Respect for tradition", text: "Mother tongue, community, horoscope and family values matter to many families, so they are part of every profile." },
 ];
@@ -36,7 +36,7 @@ export default function AboutPage() {
           <p>
             Nammawedding keeps what families value in the traditional search and adds the convenience of a modern
             platform. Kannada is the default mother tongue. Search covers every district of Karnataka and Kannadiga
-            communities across India. Our team reviews every profile before it is published.
+            communities across India. Our team monitors profiles and acts quickly on reports.
           </p>
           <h2>What we offer</h2>
           <ul>

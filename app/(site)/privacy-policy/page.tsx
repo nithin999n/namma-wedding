@@ -35,7 +35,7 @@ export default function PrivacyPolicyPage() {
       <ul>
         <li>To create and manage your account and verify your email address.</li>
         <li>To show your profile to other members and recommend suitable matches for marriage.</li>
-        <li>To review profiles and photos before publishing them, and to detect fake profiles, fraud and abuse.</li>
+        <li>To monitor profiles and photos, act on reports from members, and detect fake profiles, fraud and abuse.</li>
         <li>To process membership payments and send receipts.</li>
         <li>To send you service messages such as one-time codes, interest notifications and membership reminders.</li>
         <li>To respond to your questions and complaints, and to meet our legal obligations.</li>
@@ -47,7 +47,7 @@ export default function PrivacyPolicyPage() {
         <li><strong>Visitors who are not logged in</strong> cannot browse member profiles.</li>
         <li><strong>Logged-in free members</strong> can see your photos (unless you limit them to paid members), first name, age, city, mother tongue and profile ID.</li>
         <li><strong>Logged-in paid members</strong> can see your complete profile, and your phone number and email within the contact limit of their plan.</li>
-        <li>Only approved profiles appear in search. Your email and phone number are never shown on public pages.</li>
+        <li>Only published profiles appear in search; profiles our team hides or blocks do not. Your email and phone number are never shown on public pages.</li>
       </ul>
 
       <h2>4. Sharing with others</h2>

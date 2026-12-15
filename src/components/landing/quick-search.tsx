@@ -78,7 +78,7 @@ export function QuickSearch() {
         Find matches
       </button>
       <p className="mt-3 text-center text-xs text-muted-foreground">
-        Free registration · Every profile reviewed by our team
+        Free registration · Profiles monitored by our team
       </p>
     </form>
   );

@@ -39,8 +39,8 @@ export function SiteFooter() {
           <div className="max-w-sm space-y-5">
             <Logo variant="stacked" tone="light" height={120} />
             <p className="text-sm leading-relaxed text-primary-foreground/75">
-              A matrimony platform made for Kannadiga families — open to all of India. Every profile is reviewed by our
-              team before it is published.
+              A matrimony platform made for Kannadiga families — open to all of India. Our team monitors profiles and acts
+              quickly on reports.
             </p>
             <ul className="space-y-2.5 text-sm text-primary-foreground/80">
               <li className="flex gap-2.5">

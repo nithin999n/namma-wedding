@@ -59,7 +59,6 @@ import {
   type StepId,
 } from "./steps";
 
-type Status = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
 type Errors = Record<string, string>;
 
 const OCCUPATION_PICKS = [
@@ -85,14 +84,10 @@ function ageFrom(dobIso: string): number {
 export function ProfileSetup({
   initial,
   initialStep,
-  status,
-  rejectionReason,
   person,
 }: {
   initial: ProfileFormValues;
   initialStep: StepId;
-  status: Status;
-  rejectionReason: string | null;
   person: { gender: "MALE" | "FEMALE"; dateOfBirth: string; createdFor: string; profileCode: string };
 }) {
   const router = useRouter();
@@ -154,7 +149,7 @@ export function ProfileSetup({
   async function save(): Promise<boolean> {
     if (!dirty) return true;
     setSaving(true);
-    const res = await apiRequest<{ status: Status }>("/me/profile", { method: "PATCH", body: v });
+    const res = await apiRequest<{ status: string }>("/me/profile", { method: "PATCH", body: v });
     setSaving(false);
     if (!res.success) {
       const fields = res.error.fields ?? {};
@@ -215,7 +210,7 @@ export function ProfileSetup({
     }
     if (!(await save())) return;
     setSaving(true);
-    const res = await apiPost("/me/profile/submit", { consent: true });
+    const res = await apiPost("/me/profile/publish", { consent: true });
     setSaving(false);
     if (!res.success) {
       toast.error(res.error.message);
@@ -228,7 +223,7 @@ export function ProfileSetup({
   const err = (k: string) => errors[k];
   const isLast = step === "review";
 
-  if (done) return <Submitted firstName={v.firstName} />;
+  if (done) return <Published firstName={v.firstName} />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -259,13 +254,6 @@ export function ProfileSetup({
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pt-6 pb-36 sm:px-6 sm:pt-10">
-        {status === "REJECTED" && rejectionReason && (idx === 0 || step === "review") ? (
-          <div role="alert" className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-            <p className="font-semibold">Our team asked for a few changes:</p>
-            <p className="mt-1 whitespace-pre-line">{rejectionReason}</p>
-          </div>
-        ) : null}
-
         <AnimatePresence mode="wait" custom={direction} initial={false}>
           <motion.section
             key={step}
@@ -670,7 +658,7 @@ export function ProfileSetup({
               </>
             ) : isLast ? (
               <>
-                <SendIcon className="size-5" aria-hidden="true" /> Submit for review
+                <SendIcon className="size-5" aria-hidden="true" /> Publish my profile
               </>
             ) : (
               <>
@@ -769,8 +757,8 @@ function Review({
   return (
     <div className="space-y-6">
       <p className="rounded-2xl bg-secondary/70 p-4 text-sm">
-        Profile ID <span className="font-semibold">{person.profileCode}</span>. Our team checks every profile before it appears in
-        search, usually within 1–2 working days.
+        Profile ID <span className="font-semibold">{person.profileCode}</span>. Your profile goes live as soon as you publish it.
+        Our team monitors profiles and acts quickly on reports.
       </p>
       <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
         {rows.map((r) => (
@@ -795,7 +783,7 @@ function Review({
   );
 }
 
-function Submitted({ firstName }: { firstName: string }) {
+function Published({ firstName }: { firstName: string }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-16">
       <motion.div
@@ -816,8 +804,8 @@ function Submitted({ firstName }: { firstName: string }) {
           Thank you, {firstName}!
         </h1>
         <p className="mt-3 text-muted-foreground">
-          Your profile has been sent to our team for review. We have emailed you a confirmation, and we will email you again as soon as it
-          is approved, usually within 1–2 working days.
+          Your profile is live. Members can now find you in search and recommended matches. Add a few photos from your profile
+          page to get more responses.
         </p>
         <Link
           href="/account"

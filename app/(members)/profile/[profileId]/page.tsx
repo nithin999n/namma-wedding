@@ -9,6 +9,7 @@ import { ProfilePhoto } from "@/components/members/profile-photo";
 import { PhotoGallery } from "@/components/members/photo-gallery";
 import { ContactBox } from "@/components/members/contact-box";
 import { InterestBox } from "@/components/members/interest-box";
+import { ReportProfile } from "@/components/members/report-profile";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { LABELS } from "@/lib/validation/profile";
 import { cmToFeet, placeLine } from "@/lib/profile-format";
@@ -185,8 +186,9 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
           name={card.firstName}
           interest={view.interest}
           isPaid={view.viewer.isPaid}
-          profileApproved={view.viewer.profileApproved}
+          profileLive={view.viewer.profileLive}
         />
+        <ReportProfile profileCode={card.profileCode} name={card.firstName} />
       </aside>
 
       <div className="space-y-5">

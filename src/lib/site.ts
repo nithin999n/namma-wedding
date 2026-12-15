@@ -67,9 +67,9 @@ export const site = {
   domain: "nammawedding.com",
   tagline: "Karnataka's trusted matrimony platform",
   description:
-    "Nammawedding is a matrimony platform rooted in Karnataka. Find a life partner through verified, reviewed profiles from Kannadiga families and communities across India, with privacy built in.",
+    "Nammawedding is a matrimony platform rooted in Karnataka. Find a life partner among email-verified members from Kannadiga families and communities across India, with privacy built in.",
   /** Effective date shown on the legal pages. Update when the policies change. */
-  policiesUpdated: "13 December 2026",
+  policiesUpdated: "15 December 2026",
 } as const;
 
 /** "MSME (Udyam) Registered: UDYAM-KR-…" — shown in the footer and on About and Contact. */

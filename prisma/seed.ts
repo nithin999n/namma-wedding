@@ -153,14 +153,20 @@ async function seedProfiles(count = 30) {
             highestEducation: pick(EDUCATION, i),
             occupation: pick(OCCUPATIONS, i),
             annualIncome: pick(INCOMES, i),
+            // Complete like a real published profile (a live profile must stay complete to be saved).
+            fatherOccupation: pick(["Business", "Retired teacher", "Farmer", "Government employee"], i),
+            motherOccupation: pick(["Homemaker", "Teacher", "Business"], i),
             familyType: i % 3 === 0 ? "JOINT" : "NUCLEAR",
             familyValues: "MODERATE",
             diet: pick(DIETS, i),
             smoking: "NO",
             drinking: i % 5 === 0 ? "OCCASIONALLY" : "NO",
             aboutMe: `[TEST PROFILE] ${firstName} from ${city}. This is sample data for development only.`,
-            status: i % 6 === 5 ? "PENDING_REVIEW" : "APPROVED",
-            submittedAt: new Date(),
+            // Every 6th profile (test06, test12…) is hidden by the team, so it never appears in search.
+            status: i % 6 === 5 ? "HIDDEN" : "LIVE",
+            hiddenReason: i % 6 === 5 ? "Hidden by our team (test data)" : null,
+            publishedAt: new Date(),
+            consentAt: new Date(),
             wizardStep: 8,
             partnerPreference: {
               create: {

@@ -8,8 +8,8 @@ export const FAQS: Array<{ q: string; a: string }> = [
     a: "Nammawedding is only for people seeking marriage. Women must be at least 18 and men at least 21 years old, as required by Indian law. Parents, siblings, relatives or friends can register on behalf of someone, with their consent.",
   },
   {
-    q: "How do you verify profiles?",
-    a: "Every account verifies its email address with a one-time code. Before a profile appears in search, our team reviews its details and photos and may reject profiles that look fake, incomplete or misleading. Members can also report any profile they are concerned about by sending us its profile ID.",
+    q: "How do you keep profiles genuine?",
+    a: "Every account verifies its email address with a one-time code, and only members of legal marriage age can join. Profiles go live as soon as they are published, and our team monitors profiles and acts quickly on reports. Phone numbers, emails and links are blocked in profile text. Any member can tap \"Report this profile\" on a profile; we hide or block profiles that are fake, abusive or misleading, and a profile reported by several members is hidden automatically until our team checks it.",
   },
   {
     q: "Who can see my phone number and email?",

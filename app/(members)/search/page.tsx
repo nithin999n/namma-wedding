@@ -50,7 +50,7 @@ export default function SearchPage(props: PageProps<"/search">) {
       <AccountPageHeading
         eyebrow="Search"
         title="Find your match"
-        intro="Browse approved profiles. Filter by age, religion, marital status, city and education."
+        intro="Browse member profiles. Filter by age, religion, marital status, city and education."
       />
       <Suspense fallback={<ProfileGridSkeleton />}>
         <Results searchParams={props.searchParams} />

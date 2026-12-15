@@ -4,9 +4,12 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { ABOUT_ME_MIN, MARITAL_STATUSES, type ProfileUpdate } from "@/lib/validation/profile";
+import { MIN_AGE } from "@/lib/validation/auth";
+import { ageFrom } from "@/lib/profile-format";
 import type { Prisma } from "@/generated/prisma/client";
+import { business } from "@/lib/site";
 import { sendNotification } from "@/server/providers/email";
-import { profileSubmittedEmail } from "@/server/emails/notification-emails";
+import { profileLiveEmail } from "@/server/emails/notification-emails";
 import { getActiveSubscription } from "@/server/services/membership.service";
 
 /** The member's own profile, as shown in their account (owners see every field of their own profile). */
@@ -36,7 +39,7 @@ export interface ProfileSection {
 export interface Completeness {
   percent: number;
   sections: ProfileSection[];
-  /** Every section is done, so the profile can be sent for review. */
+  /** Every section is done, so the profile can be published. */
   ready: boolean;
 }
 
@@ -54,7 +57,7 @@ const maritalList = z.array(z.enum(MARITAL_STATUSES)).catch([]);
 function loadProfile(userId: string) {
   return db.profile.findUnique({
     where: { userId },
-    omit: { userId: true, reviewedById: true, wizardStep: true },
+    omit: { userId: true, moderatedById: true, wizardStep: true },
     include: { partnerPreference: true, user: { select: { phone: true } } },
   });
 }
@@ -83,11 +86,18 @@ export async function getMyProfile(userId: string): Promise<MyProfile | null> {
 
 const filled = (...values: unknown[]) => values.every((v) => v !== null && v !== undefined && v !== "");
 
+/** The fields profileCompleteness looks at: a saved profile, or the form about to be saved. */
+type CompletenessInput = Pick<
+  MyProfile,
+  | "heightCm" | "maritalStatus" | "religion" | "state" | "city" | "highestEducation" | "occupation" | "annualIncome"
+  | "fatherOccupation" | "motherOccupation" | "familyType" | "diet" | "smoking" | "drinking" | "aboutMe"
+> & { partner: Pick<PartnerView, "ageMin" | "ageMax"> };
+
 /**
- * Sections a profile needs before review. Horoscope and photos are optional
- * (photos are added and reviewed separately, from the Photos section).
+ * Sections a profile needs before it can be published (and must keep while live). Horoscope and photos
+ * are optional (photos are managed separately, from the Photos section).
  */
-export function profileCompleteness(p: MyProfile): Completeness {
+export function profileCompleteness(p: CompletenessInput): Completeness {
   const sections: ProfileSection[] = [
     { key: "account", label: "Account and basic identity", done: true },
     { key: "basic", label: "Height, marital status and religion", done: filled(p.heightCm, p.maritalStatus, p.religion) },
@@ -102,15 +112,25 @@ export function profileCompleteness(p: MyProfile): Completeness {
   return { percent: Math.round((done / sections.length) * 100), sections, ready: done === sections.length };
 }
 
+const missingMessage = (c: Completeness) =>
+  `Please complete: ${c.sections.filter((s) => !s.done).map((s) => s.label.toLowerCase()).join("; ")}.`;
+
 /**
- * Saves the member's own profile. Editing an approved profile sends it back for review,
- * so nothing unreviewed is ever shown in search.
+ * Saves the member's own profile. Changes to a live profile are shown straight away (there is no
+ * pre-approval); the schema has already refused phone numbers, emails and links in the text fields.
+ * A live (or hidden) profile must stay complete, so a save cannot leave half a profile in search.
  */
 export async function updateMyProfile(userId: string, input: ProfileUpdate): Promise<{ status: string }> {
   const current = await db.profile.findUnique({ where: { userId }, select: { id: true, status: true } });
   if (!current) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
 
   const { partner, phone, ...fields } = input;
+  if (current.status !== "DRAFT") {
+    const after = profileCompleteness({ ...fields, partner });
+    if (!after.ready) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, `Your profile is live, so it must stay complete. ${missingMessage(after)}`, 400);
+    }
+  }
   const partnerData: Omit<Prisma.PartnerPreferenceUncheckedCreateInput, "profileId"> = {
     ageMin: partner.ageMin,
     ageMax: partner.ageMax,
@@ -124,54 +144,59 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
     notes: partner.notes,
   };
 
-  const backToReview = current.status === "APPROVED";
-  const saved = await db.profile.update({
+  await db.profile.update({
     where: { id: current.id },
     data: {
       ...fields,
-      ...(backToReview ? { status: "PENDING_REVIEW", submittedAt: new Date() } : {}),
       partnerPreference: { upsert: { create: partnerData, update: partnerData } },
       ...(phone !== undefined ? { user: { update: { phone } } } : {}),
     },
-    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
+    select: { id: true },
   });
-  if (backToReview) {
-    sendNotification(
-      profileSubmittedEmail({ to: saved.user.email, name: saved.firstName, profileCode: saved.profileCode }),
-    );
-  }
-  return { status: backToReview ? "PENDING_REVIEW" : current.status };
+  return { status: current.status };
 }
 
 /**
- * DRAFT / REJECTED → PENDING_REVIEW, once every required section is complete and the member
- * has confirmed the details are true and agreed to the profile being shown (consent is recorded).
+ * DRAFT → LIVE, once every required section is complete and the member has confirmed the details are
+ * true and agreed to the profile being shown (consent is recorded). There is no pre-approval: the profile
+ * is in search straight away, and the team spot-checks new profiles and acts on reports.
+ * Only the team can bring back a hidden or blocked profile.
  */
-export async function submitMyProfile(userId: string, consent: boolean): Promise<void> {
+export async function publishMyProfile(userId: string, consent: boolean): Promise<void> {
   const profile = await getMyProfile(userId);
   if (!profile) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
-  if (profile.status === "PENDING_REVIEW") return;
-  if (profile.status === "APPROVED") {
-    throw new AppError(ErrorCode.CONFLICT, "Your profile is already approved.", 409);
+  if (profile.status === "LIVE") return;
+  if (profile.status === "HIDDEN" || profile.status === "BLOCKED") {
+    throw new AppError(
+      ErrorCode.FORBIDDEN,
+      `Your profile has been hidden by our team. Please contact ${business.supportEmail} with your profile ID.`,
+      403,
+    );
   }
   const completeness = profileCompleteness(profile);
-  if (!completeness.ready) {
-    const missing = completeness.sections.filter((s) => !s.done).map((s) => s.label.toLowerCase());
-    throw new AppError(ErrorCode.VALIDATION_ERROR, `Please complete: ${missing.join("; ")}.`, 400);
+  if (!completeness.ready) throw new AppError(ErrorCode.VALIDATION_ERROR, missingMessage(completeness), 400);
+  // Checked at registration too; repeated here because only a legal-age profile may ever go live.
+  if (ageFrom(profile.dateOfBirth) < MIN_AGE[profile.gender]) {
+    throw new AppError(
+      ErrorCode.FORBIDDEN,
+      `${profile.gender === "FEMALE" ? "Brides" : "Grooms"} must be at least ${MIN_AGE[profile.gender]} years old (Indian marriage law).`,
+      403,
+    );
   }
   if (!consent) {
     throw new AppError(ErrorCode.VALIDATION_ERROR, "Please tick the confirmation box to continue.", 400, {
       fields: { consent: "Please confirm to continue" },
     });
   }
-  const submitted = await db.profile.update({
-    where: { id: profile.id },
-    data: { status: "PENDING_REVIEW", submittedAt: new Date(), consentAt: new Date(), rejectionReason: null },
-    select: { firstName: true, profileCode: true, user: { select: { email: true } } },
+  // Only from DRAFT, so a double tap or a hide in between cannot publish twice or undo a hide.
+  const now = new Date();
+  const { count } = await db.profile.updateMany({
+    where: { id: profile.id, status: "DRAFT" },
+    data: { status: "LIVE", publishedAt: now, consentAt: now, hiddenReason: null },
   });
-  sendNotification(
-    profileSubmittedEmail({ to: submitted.user.email, name: submitted.firstName, profileCode: submitted.profileCode }),
-  );
+  if (count === 0) return;
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+  sendNotification(profileLiveEmail({ to: user.email, name: profile.firstName, profileCode: profile.profileCode }));
 }
 
 /** The member's current paid membership, if any (dates as ISO strings for the UI). */

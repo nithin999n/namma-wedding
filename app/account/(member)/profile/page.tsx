@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangleIcon, ClockIcon, PencilLineIcon, UserRoundIcon } from "lucide-react";
+import { EyeOffIcon, PencilLineIcon, UserRoundIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Reveal, RevealGroup, RevealItem } from "@/components/site/reveal";
 import { CompletenessRing } from "@/components/account/completeness-ring";
 import { EmptyState, StatusBadge, formatDate } from "@/components/account/bits";
-import { SubmitReviewButton } from "@/components/account/submit-review-button";
+import { PublishButton } from "@/components/account/publish-button";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { LABELS } from "@/lib/validation/profile";
 import { ageFrom, cmToFeet } from "@/lib/profile-format";
@@ -120,7 +120,7 @@ async function ProfileView() {
     );
   }
   const p = o.profile;
-  const canSubmit = (p.status === "DRAFT" || p.status === "REJECTED") && o.completeness.ready;
+  const canPublish = p.status === "DRAFT" && o.completeness.ready;
 
   return (
     <div className="space-y-6">
@@ -144,38 +144,32 @@ async function ProfileView() {
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
-          {canSubmit ? <SubmitReviewButton /> : null}
-          <Button asChild variant={canSubmit ? "outline" : "default"} className="h-11 rounded-full px-6">
-            <Link href="/account/profile/edit">
-              <PencilLineIcon className="size-4" aria-hidden="true" /> Edit profile
-            </Link>
-          </Button>
+          {canPublish ? <PublishButton /> : null}
+          {p.status !== "BLOCKED" ? (
+            <Button asChild variant={canPublish ? "outline" : "default"} className="h-11 rounded-full px-6">
+              <Link href="/account/profile/edit">
+                <PencilLineIcon className="size-4" aria-hidden="true" /> Edit profile
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </Reveal>
 
-      {p.status === "REJECTED" && p.rejectionReason ? (
-        <div role="alert" className="flex gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-900">
-          <AlertTriangleIcon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">Our team asked for a few changes</p>
-            <p className="mt-1 leading-relaxed">{p.rejectionReason}</p>
-            <p className="mt-2 text-red-900/80">Update your profile, then submit it for review again.</p>
-          </div>
-        </div>
-      ) : null}
-      {p.status === "PENDING_REVIEW" ? (
-        <div role="status" className="flex gap-3 rounded-2xl border border-gold/50 bg-gold/10 p-5 text-sm">
-          <ClockIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+      {p.status === "HIDDEN" || p.status === "BLOCKED" ? (
+        <div role="alert" className="flex gap-3 rounded-2xl border border-gold/50 bg-gold/10 p-5 text-sm">
+          <EyeOffIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
           <p className="leading-relaxed">
-            <span className="font-semibold">Your profile is being reviewed.</span> It will appear in search as soon as our
-            team approves it. You can still make changes.
+            <span className="font-semibold">Your profile is hidden from other members.</span> Our team monitors profiles and
+            acts on reports. If you think this is a mistake, please{" "}
+            <Link href="/contact" className="font-semibold text-primary underline underline-offset-2">contact us</Link> with your
+            profile ID.
           </p>
         </div>
       ) : null}
-      {(p.status === "DRAFT" || p.status === "REJECTED") && !o.completeness.ready ? (
+      {p.status === "DRAFT" && !o.completeness.ready ? (
         <div role="status" className="rounded-2xl border bg-secondary/60 p-5 text-sm leading-relaxed">
           <span className="font-semibold">Almost there.</span> Complete the sections marked{" "}
-          <span className="text-muted-foreground italic">Not added yet</span> below, then submit your profile for review.
+          <span className="text-muted-foreground italic">Not added yet</span> below, then publish your profile. It goes live straight away.
         </div>
       ) : null}
 

@@ -41,6 +41,9 @@ function build(params: {
   };
 }
 
+/** The line every member-facing message uses about safety, now that profiles go live without pre-approval. */
+export const MONITORING_LINE = "Our team monitors profiles and acts quickly on reports.";
+
 /** Sent once the email address is verified and the account is active. */
 export function welcomeEmail(r: Recipient): EmailMessage {
   return build({
@@ -48,60 +51,97 @@ export function welcomeEmail(r: Recipient): EmailMessage {
     subject: "Welcome to Nammawedding",
     paragraphs: [
       "Your email is verified and your Nammawedding account is now active.",
-      "Next step: complete your profile and submit it for review. Our team checks every profile before it appears in search, so members can trust who they meet.",
+      `Next step: complete your profile and publish it. It goes live straight away, so members can find you in search and matches. ${MONITORING_LINE}`,
     ],
     button: { label: "Complete my profile", path: "/account/profile/edit" },
   });
 }
 
-/** Sent when the member submits (or re-submits after an edit) their profile. */
-export function profileSubmittedEmail(r: Recipient & { profileCode: string }): EmailMessage {
+/** Sent when the member publishes their profile (it is live at once). */
+export function profileLiveEmail(r: Recipient & { profileCode: string }): EmailMessage {
   return build({
     recipient: r,
-    subject: `Profile ${r.profileCode} received for review`,
+    subject: `Your profile ${r.profileCode} is live`,
     paragraphs: [
-      `Thank you! Your profile ${r.profileCode} has been sent to our team for review.`,
-      "We usually review profiles within 1–2 working days. We will email you as soon as it is approved.",
-    ],
-    button: { label: "View my profile", path: "/account/profile" },
-  });
-}
-
-export function profileApprovedEmail(r: Recipient & { profileCode: string }): EmailMessage {
-  return build({
-    recipient: r,
-    subject: `Your profile ${r.profileCode} is approved`,
-    paragraphs: [
-      `Good news! Your profile ${r.profileCode} has been approved and is now visible to other members.`,
-      "You can now browse matches and choose a membership plan to see full profiles and contact details.",
+      `Your profile ${r.profileCode} is now live. Members can find you in search and recommended matches.`,
+      "Keep your details and photos up to date: changes you save appear straight away. Please do not add phone numbers, email addresses or links to your profile text; members see contact details only through our contact feature.",
+      MONITORING_LINE,
     ],
     button: { label: "See my matches", path: "/matches" },
   });
 }
 
-export function profileRejectedEmail(r: Recipient & { profileCode: string; reason: string }): EmailMessage {
+/** An admin hid the profile from search (not sent for an automatic hide after reports). */
+export function profileHiddenEmail(r: Recipient & { profileCode: string }): EmailMessage {
   return build({
     recipient: r,
-    subject: `Your profile ${r.profileCode} needs a few changes`,
+    subject: `Your profile ${r.profileCode} is hidden for now`,
     paragraphs: [
-      `Our team reviewed your profile ${r.profileCode} and it needs a few changes before it can be approved. Reason given by the reviewer:`,
+      `Our team has hidden your profile ${r.profileCode} from search and matches while we look into it. Your account and any membership are not affected.`,
+      `If you think this is a mistake, or want to know what to change, please reply to this email or write to ${business.supportEmail} with your profile ID.`,
     ],
-    highlight: r.reason,
-    button: { label: "Update my profile", path: "/account/profile/edit" },
   });
 }
 
-/** One photo was not approved. Approved photos are not emailed about: members see them go live on their profile. */
-export function photoRejectedEmail(r: Recipient & { reason: string }): EmailMessage {
+/** An admin blocked the profile and the account. */
+export function accountBlockedEmail(r: Recipient & { profileCode: string }): EmailMessage {
   return build({
     recipient: r,
-    subject: "One of your photos was not approved",
+    subject: "Your Nammawedding account has been blocked",
     paragraphs: [
-      "Our team reviewed a photo you added to your profile and could not approve it. Other members do not see it. You can delete it and add a different photo from your profile page.",
-      "Reason given by the reviewer:",
+      `Our team has blocked your account and profile ${r.profileCode} because it appears to break our Terms of Use. You have been signed out, and your profile is no longer shown to members.`,
+      `If you think this is a mistake, please reply to this email or write to ${business.supportEmail} with your profile ID.`,
+    ],
+  });
+}
+
+/** The profile is shown to members again after being hidden or blocked. */
+export function profileRestoredEmail(r: Recipient & { profileCode: string; live: boolean }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: r.live ? `Your profile ${r.profileCode} is live again` : "Your Nammawedding account is active again",
+    paragraphs: [
+      r.live
+        ? `Our team has checked your profile ${r.profileCode} and it is live again in search and matches.`
+        : "Our team has unblocked your account. You can log in again and finish your profile.",
+    ],
+    button: r.live ? { label: "View my profile", path: "/account/profile" } : { label: "Log in", path: "/login" },
+  });
+}
+
+/** An admin removed one of the member's photos. */
+export function photoRemovedEmail(r: Recipient & { reason: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "One of your photos was removed",
+    paragraphs: [
+      "Our team removed a photo from your profile, so other members no longer see it. The rest of your profile is not affected. You can delete it and add a different photo from your profile page.",
+      "Reason given by our team:",
     ],
     highlight: r.reason,
     button: { label: "Manage my photos", path: "/account/profile#photos" },
+  });
+}
+
+/** To the support inbox: a member reported a profile. */
+export function profileReportedEmail(p: {
+  profileCode: string;
+  reason: string;
+  details: string | null;
+  openReports: number;
+  autoHidden: boolean;
+}): EmailMessage {
+  return build({
+    recipient: { to: business.supportEmail, name: "team" },
+    subject: `${p.autoHidden ? "[Auto-hidden] " : ""}Profile ${p.profileCode} reported: ${p.reason}`,
+    paragraphs: [
+      `A member reported profile ${p.profileCode} (${p.reason}). It now has ${p.openReports} open report${p.openReports === 1 ? "" : "s"} from different members.`,
+      p.autoHidden
+        ? "It has been hidden automatically until someone checks it. Restore it or block it from the reports queue."
+        : "It is still live. Please check it from the reports queue.",
+    ],
+    highlight: p.details ?? undefined,
+    button: { label: "Open reports queue", path: "/admin#reports" },
   });
 }
 

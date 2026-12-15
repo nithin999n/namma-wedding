@@ -12,7 +12,7 @@ const STEPS = [
   {
     icon: ScrollTextIcon,
     title: "Create your profile",
-    text: "Share your education, family, lifestyle and what you are looking for in a partner. Our team reviews every profile before it goes live.",
+    text: "Share your education, family, lifestyle and what you are looking for in a partner. Publish it and it goes live straight away.",
   },
   {
     icon: HeartHandshakeIcon,

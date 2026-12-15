@@ -49,13 +49,13 @@ export function InterestBox({
   name,
   interest,
   isPaid,
-  profileApproved,
+  profileLive,
 }: {
   profileCode: string;
   name: string;
   interest: InterestState | null;
   isPaid: boolean;
-  profileApproved: boolean;
+  profileLive: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -97,10 +97,11 @@ export function InterestBox({
         </Button>
       </div>
     );
-  } else if (!profileApproved) {
+  } else if (!profileLive) {
     body = (
       <p className="text-sm text-muted-foreground">
-        You can send interests once your own profile is approved, so {name}&apos;s family can see who you are.
+        You can send interests once your own profile is live, so {name}&apos;s family can see who you are.{" "}
+        <Link href="/account/profile" className="font-semibold text-primary underline underline-offset-2">My profile</Link>
       </p>
     );
   } else {

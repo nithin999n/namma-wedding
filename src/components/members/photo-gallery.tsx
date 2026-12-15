@@ -6,7 +6,7 @@ import { ProfilePhoto } from "@/components/members/profile-photo";
 import { photoUrl } from "@/lib/photo-rules";
 import { cn } from "@/lib/utils";
 
-/** The main photo, large, with the other approved photos as thumbnails underneath. */
+/** The main photo, large, with the other live photos as thumbnails underneath. */
 export function PhotoGallery({ ids, name }: { ids: string[]; name: string }) {
   const [current, setCurrent] = useState(0);
   const shown = ids[current] ?? ids[0];

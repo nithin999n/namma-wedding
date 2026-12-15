@@ -37,6 +37,8 @@ export const RateRules = {
   loginIp: { name: "login:ip", subject: "ip", limit: 30, windowSeconds: 15 * 60, message: LOGIN_MESSAGE },
   /** Photo uploads per member (keyed on their email, so /admin can clear it). Generous: 6 photos, plus retries. */
   photoUploadEmail: { name: "photo-upload:email", subject: "email", limit: 40, windowSeconds: 60 * 60, message: "You have uploaded many photos in a short time." },
+  /** Profile reports per member. Each profile can be reported once anyway; this stops report spam. */
+  reportEmail: { name: "report:email", subject: "email", limit: 10, windowSeconds: 24 * 60 * 60, message: "You have sent several reports today." },
 } satisfies Record<string, RateRule>;
 
 const bucketKey = (rule: RateRule, subject: string) => `${rule.name}:${subject.toLowerCase()}`.slice(0, 191);

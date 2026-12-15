@@ -4,9 +4,10 @@ import {
   BadgeIndianRupeeIcon,
   CheckCheckIcon,
   CrownIcon,
+  EyeOffIcon,
   FlagIcon,
   ImageIcon,
-  ShieldCheckIcon,
+  SparklesIcon,
   UserPlusIcon,
   UsersIcon,
   type LucideIcon,
@@ -17,21 +18,25 @@ import { MotionProvider } from "@/components/motion-provider";
 import { Reveal, RevealGroup, RevealItem } from "@/components/site/reveal";
 import { LogoutTextButton } from "@/components/account/nav";
 import { StatusBadge, formatDate } from "@/components/account/bits";
-import { ReviewActions } from "@/components/admin/review-actions";
+import { ModerationActions } from "@/components/admin/moderation-actions";
+import { RemovePhoto } from "@/components/admin/remove-photo";
 import { ClearRateLimits } from "@/components/admin/clear-rate-limits";
 import { AdminPhoto } from "@/components/admin/admin-photo";
-import { listPendingPhotos, type PendingPhoto } from "@/server/services/photo.service";
+import { listNewPhotos, type NewPhoto } from "@/server/services/photo.service";
+import { listReportedProfiles, AUTO_HIDE_REPORTS, type ReportedProfile } from "@/server/services/report.service";
+import { REPORT_REASON_LABELS } from "@/lib/validation/report";
 import { MembershipsTable, PaymentsTable } from "@/components/admin/payment-tables";
 import { listActiveMembershipsForAdmin, listPaymentsForAdmin } from "@/server/services/payment.service";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
 import {
+  NEW_PROFILE_DAYS,
   getDashboardStats,
-  listPendingProfiles,
+  listNewProfiles,
   listPlansForAdmin,
   listRecentMembers,
-  type PendingProfile,
+  type AdminProfile,
 } from "@/server/services/admin.service";
 import { formatDuration } from "@/server/services/plan.service";
 
@@ -60,45 +65,91 @@ function Tile({ label, value, icon: Icon, highlight = false }: { label: string; 
   );
 }
 
-function QueueCard({ p }: { p: PendingProfile }) {
+function ProfileSummary({ p }: { p: AdminProfile }) {
   const place = [p.city, p.state].filter(Boolean).join(", ");
   return (
-    <article className="flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
-      <div className="flex min-w-0 gap-4">
-        <AdminPhoto id={p.photoId} alt={`Main photo of ${p.fullName}`} className="aspect-[4/5] w-20 rounded-xl sm:w-24" />
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-2xl font-semibold">{p.fullName}</h3>
-            <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">{p.profileCode}</span>
-          </div>
-          <p className="text-sm text-foreground/80">
-            {p.gender === "FEMALE" ? "Bride" : "Groom"}, {p.age} · {p.motherTongue}
-            {p.religion ? ` · ${p.religion}` : ""}
-            {place ? ` · ${place}` : ""}
-          </p>
-          <p className="text-sm text-foreground/80">
-            {[p.highestEducation, p.occupation].filter(Boolean).join(" · ") || "Education and occupation not given"}
-          </p>
-          {p.aboutMe ? <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">“{p.aboutMe}”</p> : null}
-          <p className="text-xs text-muted-foreground">
-            Created by: {PROFILE_CREATED_FOR_LABELS[p.createdFor as keyof typeof PROFILE_CREATED_FOR_LABELS] ?? p.createdFor} ·{" "}
-            {p.email} · Submitted {p.submittedAt ? formatDate(p.submittedAt) : "—"}
-          </p>
+    <div className="flex min-w-0 gap-4">
+      <AdminPhoto id={p.photoId} alt={`Main photo of ${p.fullName}`} className="aspect-[4/5] w-20 rounded-xl sm:w-24" />
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-2xl font-semibold">{p.fullName}</h3>
+          <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">{p.profileCode}</span>
+          <StatusBadge status={p.status} />
         </div>
+        {p.hiddenReason && p.status !== "LIVE" ? <p className="text-xs font-medium text-[#6b5414]">{p.hiddenReason}</p> : null}
+        <p className="text-sm text-foreground/80">
+          {p.gender === "FEMALE" ? "Bride" : "Groom"}, {p.age} · {p.motherTongue}
+          {p.religion ? ` · ${p.religion}` : ""}
+          {place ? ` · ${place}` : ""}
+        </p>
+        <p className="text-sm text-foreground/80">
+          {[p.highestEducation, p.occupation].filter(Boolean).join(" · ") || "Education and occupation not given"}
+        </p>
+        {p.aboutMe ? <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">“{p.aboutMe}”</p> : null}
+        <p className="text-xs text-muted-foreground">
+          Created by: {PROFILE_CREATED_FOR_LABELS[p.createdFor as keyof typeof PROFILE_CREATED_FOR_LABELS] ?? p.createdFor} ·{" "}
+          {p.email} · Live since {p.publishedAt ? formatDate(p.publishedAt) : "—"}
+        </p>
       </div>
-      <div className="shrink-0 lg:w-80">
-        <ReviewActions
-          endpoint={`/admin/profiles/${p.id}/review`}
-          id={p.id}
-          approvedMessage={`${p.fullName}'s profile is approved and now live.`}
-          rejectedMessage={`${p.fullName}'s profile was sent back with your note.`}
-        />
+    </div>
+  );
+}
+
+function NewProfileCard({ p }: { p: AdminProfile }) {
+  return (
+    <article className="flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
+      <ProfileSummary p={p} />
+      <div className="shrink-0">
+        <ModerationActions profileId={p.id} name={p.fullName} status={p.status} />
       </div>
     </article>
   );
 }
 
-function PhotoQueueCard({ p }: { p: PendingPhoto }) {
+function ReportCard({ r }: { r: ReportedProfile }) {
+  const p = r.profile;
+  return (
+    <article className={r.status === "HIDDEN" ? "space-y-5 rounded-2xl border-2 border-gold/60 bg-card p-5 sm:p-6" : "space-y-5 rounded-2xl border bg-card p-5 sm:p-6"}>
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <ProfileSummary p={p} />
+        <div className="shrink-0">
+          <ModerationActions profileId={p.id} name={p.fullName} status={r.status} hasReports />
+        </div>
+      </div>
+      <div>
+        <h4 className="text-sm font-semibold">
+          {r.reporters} member{r.reporters === 1 ? "" : "s"} reported this profile
+        </h4>
+        <ul className="mt-2 divide-y rounded-xl border bg-background text-sm">
+          {r.reports.map((x) => (
+            <li key={x.id} className="space-y-1 px-4 py-3">
+              <p>
+                <span className="font-semibold">{REPORT_REASON_LABELS[x.reason]}</span>
+                <span className="text-xs text-muted-foreground"> · by {x.reporter} · {formatDate(x.createdAt)}</span>
+              </p>
+              {x.details ? <p className="leading-relaxed whitespace-pre-line text-foreground/85">{x.details}</p> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {r.photoIds.length ? (
+        <div>
+          <h4 className="text-sm font-semibold">Photos</h4>
+          <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {r.photoIds.map((id, i) => (
+              <li key={id} className="space-y-2">
+                <AdminPhoto id={id} alt={`Photo ${i + 1} of ${p.fullName}`} className="aspect-[4/5] w-full rounded-xl" sizes="160px" />
+                <RemovePhoto photoId={id} compact />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function NewPhotoCard({ p }: { p: NewPhoto }) {
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border bg-card">
       <AdminPhoto id={p.id} size="lg" alt={`New photo from ${p.fullName}`} className="aspect-[4/5] w-full" sizes="(min-width: 1280px) 300px, (min-width: 640px) 45vw, 100vw" />
@@ -119,26 +170,46 @@ function PhotoQueueCard({ p }: { p: PendingPhoto }) {
             <span>Added {formatDate(p.createdAt)}</span>
           </p>
         </div>
-        <div className="mt-auto">
-          <ReviewActions
-            endpoint={`/admin/photos/${p.id}/review`}
-            id={p.id}
-            approvedMessage={`Photo approved. Members can now see it on ${p.fullName}'s profile.`}
-            rejectedMessage="Photo rejected. The member was emailed your reason."
-            placeholder="e.g. Your face is not clearly visible. Please add a recent photo of just you."
-          />
+        <div className="mt-auto space-y-2">
+          <RemovePhoto photoId={p.id} compact />
+          <ModerationActions profileId={p.profileId} name={p.fullName} status={p.profileStatus} size="sm" />
         </div>
       </div>
     </article>
   );
 }
 
+function AllClear({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
+  return (
+    <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-10 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      <h3 className="mt-3 text-xl font-semibold">{title}</h3>
+      <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+    </div>
+  );
+}
+
+function SectionTitle({ id, title, intro, count }: { id: string; title: string; intro: string; count?: string }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 id={id} className="text-3xl font-semibold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{intro}</p>
+      </div>
+      {count ? <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold text-primary">{count}</span> : null}
+    </div>
+  );
+}
+
 async function AdminDashboard() {
   const auth = await requireAdminPage();
-  const [s, queue, photoQueue, members, plans, payments, memberships] = await Promise.all([
+  const [s, reports, newProfiles, newPhotos, members, plans, payments, memberships] = await Promise.all([
     getDashboardStats(),
-    listPendingProfiles(20),
-    listPendingPhotos(30),
+    listReportedProfiles(30),
+    listNewProfiles(50),
+    listNewPhotos(48),
     listRecentMembers(8),
     listPlansForAdmin(),
     listPaymentsForAdmin(50),
@@ -170,23 +241,28 @@ async function AdminDashboard() {
               <p className="text-xs font-semibold tracking-[0.2em] text-gold-soft uppercase">Dashboard</p>
               <h1 className="text-4xl font-semibold sm:text-5xl">Namaskara, team Nammawedding</h1>
               <p className="text-sm text-primary-foreground/80">
-                {s.pendingProfiles > 0
-                  ? `${nf.format(s.pendingProfiles)} profile${s.pendingProfiles === 1 ? " is" : "s are"} waiting for review.`
-                  : "No profiles are waiting for review."}
+                Profiles and photos go live without pre-approval. Spot-check what is new and act quickly on reports.
+                {s.openReports > 0 ? ` ${nf.format(s.openReports)} open report${s.openReports === 1 ? "" : "s"}.` : " No open reports."}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <a
-                href="#review"
+                href="#reports"
                 className="inline-flex h-11 items-center rounded-full bg-gold px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-gold-soft"
               >
-                Go to review queue
+                Reports ({nf.format(s.openReports)})
+              </a>
+              <a
+                href="#new-profiles"
+                className="inline-flex h-11 items-center rounded-full bg-white/10 px-6 text-sm font-semibold text-primary-foreground ring-1 ring-white/25 transition-colors hover:bg-white/20"
+              >
+                New profiles ({nf.format(s.newProfiles7d)})
               </a>
               <a
                 href="#photos"
                 className="inline-flex h-11 items-center rounded-full bg-white/10 px-6 text-sm font-semibold text-primary-foreground ring-1 ring-white/25 transition-colors hover:bg-white/20"
               >
-                Photos ({nf.format(s.pendingPhotos)})
+                New photos
               </a>
             </div>
           </div>
@@ -199,9 +275,10 @@ async function AdminDashboard() {
               [
                 ["Total members", nf.format(s.totalMembers), UsersIcon, false],
                 ["New sign-ups (7 days)", nf.format(s.newSignups7d), UserPlusIcon, false],
-                ["Profiles awaiting review", nf.format(s.pendingProfiles), ShieldCheckIcon, s.pendingProfiles > 0],
-                ["Photos awaiting review", nf.format(s.pendingPhotos), ImageIcon, s.pendingPhotos > 0],
+                ["New profiles (7 days)", nf.format(s.newProfiles7d), SparklesIcon, false],
+                ["New photos (7 days)", nf.format(s.newPhotos7d), ImageIcon, false],
                 ["Open reports", nf.format(s.openReports), FlagIcon, s.openReports > 0],
+                ["Hidden profiles", nf.format(s.hiddenProfiles), EyeOffIcon, false],
                 ["Paid members", nf.format(s.paidMembers), CrownIcon, false],
                 ["Revenue (all time)", formatRupees(s.revenuePaise), BadgeIndianRupeeIcon, false],
               ] as const
@@ -215,55 +292,56 @@ async function AdminDashboard() {
           </RevealGroup>
         </section>
 
-        <section id="review" aria-labelledby="review-title" className="scroll-mt-24 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="review-title" className="text-3xl font-semibold">Profile review queue</h2>
-              <p className="text-sm text-muted-foreground">Oldest first. Approved profiles go live in search immediately.</p>
-            </div>
-            <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold text-primary">{nf.format(s.pendingProfiles)} waiting</span>
-          </div>
-          {queue.length ? (
+        <section id="reports" aria-labelledby="reports-title" className="scroll-mt-24 space-y-4">
+          <SectionTitle
+            id="reports-title"
+            title="Reported profiles"
+            intro={`Automatically hidden profiles first: a live profile is hidden after reports from ${AUTO_HIDE_REPORTS} different members, until you restore or block it. "Keep live" dismisses the reports.`}
+            count={`${nf.format(s.openReports)} open`}
+          />
+          {reports.length ? (
             <div className="space-y-4">
-              {queue.map((p) => (
-                <QueueCard key={p.id} p={p} />
+              {reports.map((r) => (
+                <ReportCard key={r.profile.id} r={r} />
               ))}
             </div>
           ) : (
-            <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-14 text-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40">
-                <CheckCheckIcon className="size-6" aria-hidden="true" />
-              </span>
-              <h3 className="mt-4 text-2xl font-semibold">All caught up</h3>
-              <p className="mt-1 text-sm text-muted-foreground">New profiles appear here as soon as members submit them.</p>
+            <AllClear icon={CheckCheckIcon} title="No open reports" text="When members report a profile, it appears here." />
+          )}
+        </section>
+
+        <section id="new-profiles" aria-labelledby="new-profiles-title" className="scroll-mt-24 space-y-4">
+          <SectionTitle
+            id="new-profiles-title"
+            title={`New profiles (last ${NEW_PROFILE_DAYS} days)`}
+            intro="Newest first. These went live as soon as the member published them: spot-check them and hide or block anything that looks wrong."
+            count={`${nf.format(s.newProfiles7d)} new`}
+          />
+          {newProfiles.length ? (
+            <div className="space-y-4">
+              {newProfiles.map((p) => (
+                <NewProfileCard key={p.id} p={p} />
+              ))}
             </div>
+          ) : (
+            <AllClear icon={SparklesIcon} title="No new profiles this week" text="Profiles appear here as soon as members publish them." />
           )}
         </section>
 
         <section id="photos" aria-labelledby="photos-title" className="scroll-mt-24 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="photos-title" className="text-3xl font-semibold">Photo review queue</h2>
-              <p className="text-sm text-muted-foreground">
-                Oldest first. Members only see someone&apos;s photo after you approve it. Rejected photos stay hidden and the member is emailed your reason.
-              </p>
-            </div>
-            <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold text-primary">{nf.format(s.pendingPhotos)} waiting</span>
-          </div>
-          {photoQueue.length ? (
+          <SectionTitle
+            id="photos-title"
+            title="New photos"
+            intro="Newest first. Photos are live as soon as they are added. Removing one hides it from members, and the member is emailed your reason."
+          />
+          {newPhotos.length ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {photoQueue.map((p) => (
-                <PhotoQueueCard key={p.id} p={p} />
+              {newPhotos.map((p) => (
+                <NewPhotoCard key={p.id} p={p} />
               ))}
             </div>
           ) : (
-            <div className="flex flex-col items-center rounded-2xl border bg-card px-6 py-10 text-center">
-              <span className="flex size-12 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40">
-                <ImageIcon className="size-5" aria-hidden="true" />
-              </span>
-              <h3 className="mt-3 text-xl font-semibold">No photos waiting</h3>
-              <p className="mt-1 text-sm text-muted-foreground">New photos appear here as soon as members add them.</p>
-            </div>
+            <AllClear icon={ImageIcon} title="No photos yet" text="New photos appear here as soon as members add them." />
           )}
         </section>
 

@@ -10,8 +10,8 @@ async function SetupBody({ searchParams }: { searchParams: PageProps<"/account/s
   const auth = await requireMemberPage();
   const profile = await getMyProfile(auth.id);
   if (!profile) redirect("/account");
-  // Setup is for new and returned-for-changes profiles; live or waiting profiles are edited from the profile page.
-  if (profile.status === "PENDING_REVIEW" || profile.status === "APPROVED") redirect("/account/profile");
+  // Setup is for profiles that are not published yet; live (or hidden) profiles are edited from the profile page.
+  if (profile.status !== "DRAFT") redirect("/account/profile");
 
   const values = toFormValues(profile);
   const requested = (await searchParams).step;
@@ -21,8 +21,6 @@ async function SetupBody({ searchParams }: { searchParams: PageProps<"/account/s
     <ProfileSetup
       initial={values}
       initialStep={step}
-      status={profile.status}
-      rejectionReason={profile.rejectionReason}
       person={{
         gender: profile.gender,
         dateOfBirth: profile.dateOfBirth.toISOString(),

@@ -48,7 +48,7 @@ export function Hero() {
           </div>
           <p className="nw-rise flex items-center gap-2 text-sm text-primary-foreground/70 [animation-delay:300ms]">
             <ShieldCheckIcon className="size-4 text-gold" aria-hidden="true" />
-            Email-verified members · Manually reviewed profiles · Secure payments
+            Email-verified members · Profiles monitored by our team · Secure payments
           </p>
         </div>
 

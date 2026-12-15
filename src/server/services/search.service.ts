@@ -9,7 +9,7 @@ import { PAGE_SIZE, type SearchFilters } from "@/lib/validation/search";
 import type { PhotoRef } from "@/lib/photo-rules";
 import { coverPhotoSelect, photoRef } from "@/server/photos/refs";
 import { getActiveSubscription } from "@/server/services/membership.service";
-import type { Gender, Prisma } from "@/generated/prisma/client";
+import type { Gender, Prisma, ProfileStatus } from "@/generated/prisma/client";
 
 /**
  * A profile as shown in lists. Only FREE fields (photo, first name, age, city, religion,
@@ -23,7 +23,7 @@ export interface ProfileCard {
   state: string | null;
   religion: string | null;
   motherTongue: string;
-  /** The main approved photo, a "paid members only" placeholder, or none. */
+  /** The main live photo, a "paid members only" placeholder, or none. */
   photo: PhotoRef;
 }
 
@@ -39,7 +39,7 @@ export interface Viewer {
   userId: string;
   profileId: string;
   gender: Gender;
-  profileStatus: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  profileStatus: ProfileStatus;
   /** Has an active paid membership (decides "paid members only" photos). */
   isPaid: boolean;
 }
@@ -58,11 +58,12 @@ export async function getViewer(userId: string): Promise<Viewer> {
 const opposite = (g: Gender): Gender => (g === "MALE" ? "FEMALE" : "MALE");
 
 /**
- * Who a member may ever see: approved profiles of the opposite gender whose account is active.
+ * Who a member may ever see: live profiles of the opposite gender whose account is active
+ * (never drafts, or profiles the team or member reports have hidden or blocked).
  * Shared by search, matches, the profile page and interests, so the rule lives in one place.
  */
 export function visibleTo(viewer: Viewer): Prisma.ProfileWhereInput {
-  return { status: "APPROVED", gender: opposite(viewer.gender), user: { status: "ACTIVE" }, userId: { not: viewer.userId } };
+  return { status: "LIVE", gender: opposite(viewer.gender), user: { status: "ACTIVE" }, userId: { not: viewer.userId } };
 }
 
 export const cardSelect = {
@@ -119,7 +120,7 @@ async function page(viewer: Viewer, where: Prisma.ProfileWhereInput, pageNo: num
     db.profile.findMany({
       where,
       select: cardSelect,
-      orderBy: [{ reviewedAt: "desc" }, { id: "asc" }],
+      orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       skip: (pageNo - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -178,7 +179,7 @@ export async function recommendedMatches(viewer: Viewer, pageNo: number): Promis
   return { ...(await page(viewer, { AND: and }, pageNo)), usesPreferences };
 }
 
-/** Choices for the city and education filters: only values that approved profiles actually have. */
+/** Choices for the city and education filters: only values that live profiles actually have. */
 export async function filterOptions(viewer: Viewer): Promise<{ cities: string[]; educations: string[] }> {
   const where = visibleTo(viewer);
   const [cities, educations] = await Promise.all([

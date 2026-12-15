@@ -90,8 +90,8 @@ function blocked(reason: PurchaseBlock): PurchaseEligibility {
 
 /**
  * Any member with a verified email whose account is not blocked can buy a plan, whatever the state
- * of their profile (client rule, 13 Dec 2026; replaces "approved profiles only"). Profile approval
- * still decides who appears in search and matches; it no longer gates buying.
+ * of their profile (client rule, 13 Dec 2026). Whether the profile is published (live) decides who
+ * appears in search and matches; it does not gate buying.
  * Use this to decide what to show; use `assertCanPurchase` to enforce it.
  */
 export async function getPurchaseEligibility(user: AuthUser | null): Promise<PurchaseEligibility> {
@@ -107,12 +107,12 @@ export async function getPurchaseEligibility(user: AuthUser | null): Promise<Pur
   if (account.status !== "ACTIVE" || account.emailVerifiedAt === null) return blocked("EMAIL_NOT_VERIFIED");
 
   const profileStatus = account.profile?.status;
-  return { canPurchase: true, profileIncomplete: profileStatus === undefined || profileStatus === "DRAFT" || profileStatus === "REJECTED" };
+  return { canPurchase: true, profileIncomplete: profileStatus === undefined || profileStatus === "DRAFT" };
 }
 
 /**
  * Server-side guard for anything that starts a purchase (order creation, checkout page).
- * Requires a verified email and an account that is not blocked; the profile does not need to be approved.
+ * Requires a verified email and an account that is not blocked; the profile does not need to be published.
  */
 export async function assertCanPurchase(user: AuthUser | null): Promise<void> {
   const eligibility = await getPurchaseEligibility(user);

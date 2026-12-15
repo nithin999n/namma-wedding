@@ -22,7 +22,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               Where Karnataka&apos;s families find their perfect match.
             </p>
             <ul className="space-y-2 text-sm text-primary-foreground/80">
-              <li>• Every profile reviewed by our team before it goes live</li>
+              <li>• Our team monitors profiles and acts quickly on reports</li>
               <li>• Your contact details stay private until you choose</li>
               <li>• Made for Kannadigas, open to all of India</li>
             </ul>

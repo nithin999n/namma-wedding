@@ -15,7 +15,7 @@ const STORIES = [
     names: "Ananya & Karthik",
     place: "Mysuru · Bengaluru",
     quote:
-      "Our parents shortlisted each other's profiles first. One family visit later, we knew. The review process made our families feel safe from day one.",
+      "Our parents shortlisted each other's profiles first. One family visit later, we knew. Keeping our numbers private until we were ready made our families feel safe from day one.",
   },
   {
     initials: ["S", "P"],

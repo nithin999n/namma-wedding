@@ -5,21 +5,25 @@ import type { Viewer } from "@/server/services/search.service";
 
 /** Shown while the member's own profile is not live: they can browse, but nobody can find them yet. */
 export function NotVisibleBanner({ status }: { status: Viewer["profileStatus"] }) {
-  if (status === "APPROVED") return null;
-  const text =
-    status === "PENDING_REVIEW"
-      ? "Your profile is being reviewed. Members will be able to find you as soon as it is approved."
-      : "Your profile is not visible to other members yet. Complete it and send it for review so they can find you.";
+  if (status === "LIVE") return null;
+  const hidden = status === "HIDDEN" || status === "BLOCKED";
+  const text = hidden
+    ? "Your profile is hidden from other members at the moment. Please contact us if you have questions."
+    : "Your profile is not visible to other members yet. Complete and publish it so they can find you.";
   return (
     <p role="status" className="mb-6 flex items-start gap-3 rounded-2xl border border-gold/50 bg-secondary/60 p-4 text-sm text-foreground/85">
       <EyeOffIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
       <span>
         {text}{" "}
-        {status !== "PENDING_REVIEW" ? (
+        {hidden ? (
+          <Link href="/contact" className="font-semibold text-primary underline underline-offset-2">
+            Contact us
+          </Link>
+        ) : (
           <Link href="/account/setup" className="font-semibold text-primary underline underline-offset-2">
             Complete my profile
           </Link>
-        ) : null}
+        )}
       </span>
     </p>
   );

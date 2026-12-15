@@ -18,7 +18,7 @@ export const GET = route(async (req: NextRequest) => {
 
 /**
  * POST /api/v1/me/photos — multipart/form-data with one `file` (JPG, PNG, WEBP or HEIC, up to 5 MB).
- * Returns the updated list. The new photo waits for admin approval.
+ * Returns the updated list. The new photo is live straight away.
  */
 export const POST = route(async (req: NextRequest) => {
   const user = await requireUser(req);

@@ -8,7 +8,6 @@ import {
   CameraIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ClockIcon,
   ImagePlusIcon,
   LoaderCircleIcon,
   StarIcon,
@@ -52,11 +51,6 @@ function uploadFile(file: File, onProgress: (pct: number) => void): Promise<ApiR
   });
 }
 
-const STATUS: Record<MyPhoto["status"], { label: string; className: string }> = {
-  PENDING: { label: "Awaiting approval", className: "bg-gold text-accent-foreground" },
-  APPROVED: { label: "Approved", className: "bg-emerald-600 text-white" },
-  REJECTED: { label: "Not approved", className: "bg-destructive text-white" },
-};
 
 export function PhotoManager({ initial }: { initial: MyPhotos }) {
   const router = useRouter();
@@ -108,7 +102,7 @@ export function PhotoManager({ initial }: { initial: MyPhotos }) {
       setUploading((u) => u.filter((x) => x.key !== item.key));
       if (apply(res)) added++;
     }
-    if (added) toast.success(added === 1 ? "Photo added. Our team will check it shortly." : `${added} photos added. Our team will check them shortly.`);
+    if (added) toast.success(added === 1 ? "Photo added. It is live on your profile." : `${added} photos added. They are live on your profile.`);
   }
 
   async function run(action: () => Promise<ApiResponse<MyPhotos>>, success?: string) {
@@ -169,8 +163,9 @@ export function PhotoManager({ initial }: { initial: MyPhotos }) {
         <div>
           <h2 id="photos-title" className="text-2xl font-semibold">Photos</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Add up to {max} clear, recent photos (JPG, PNG, WEBP or HEIC, up to {MAX_PHOTO_MB} MB each). Our team checks each photo
-            before other members can see it. Please don&apos;t add photos with phone numbers or other people&apos;s faces.
+            Add up to {max} clear, recent photos (JPG, PNG, WEBP or HEIC, up to {MAX_PHOTO_MB} MB each). Photos go live straight
+            away. Please don&apos;t add photos with phone numbers or other people&apos;s faces: our team monitors photos and removes
+            ones that break the rules.
           </p>
         </div>
         <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold text-primary" aria-live="polite">
@@ -206,19 +201,21 @@ export function PhotoManager({ initial }: { initial: MyPhotos }) {
           >
             <div className="relative aspect-[4/5] bg-muted">
               <Image src={photoUrl(p.id, "th")} alt={`Your photo ${i + 1}`} fill unoptimized sizes="(min-width: 640px) 220px, 45vw" className="object-cover" draggable={false} />
-              <span className={cn("absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.68rem] font-semibold", STATUS[p.status].className)}>
-                {p.status === "PENDING" ? <ClockIcon className="size-3" aria-hidden="true" /> : null}
-                {p.status === "REJECTED" ? <AlertCircleIcon className="size-3" aria-hidden="true" /> : null}
-                {STATUS[p.status].label}
-              </span>
-              {p.isPrimary ? (
+              {p.status === "REMOVED" ? (
+                <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[0.68rem] font-semibold text-white">
+                  <AlertCircleIcon className="size-3" aria-hidden="true" /> Removed by our team
+                </span>
+              ) : null}
+              {p.isPrimary && p.status === "LIVE" ? (
                 <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[0.68rem] font-semibold text-primary-foreground">
                   <StarIcon className="size-3 fill-current" aria-hidden="true" /> Main photo
                 </span>
               ) : null}
             </div>
-            {p.status === "REJECTED" && p.rejectionReason ? (
-              <p className="border-t bg-red-50 px-3 py-2 text-xs leading-snug text-red-900">{p.rejectionReason}</p>
+            {p.status === "REMOVED" ? (
+              <p className="border-t bg-red-50 px-3 py-2 text-xs leading-snug text-red-900">
+                Other members cannot see this photo.{p.removedReason ? ` ${p.removedReason}` : ""} Please delete it.
+              </p>
             ) : null}
             <div className="mt-auto flex items-center justify-between gap-1 border-t px-1.5 py-1.5">
               <div className="flex">
@@ -230,7 +227,7 @@ export function PhotoManager({ initial }: { initial: MyPhotos }) {
                 </IconButton>
               </div>
               <div className="flex">
-                {!p.isPrimary ? (
+                {!p.isPrimary && p.status === "LIVE" ? (
                   <IconButton
                     label="Make main photo"
                     disabled={busy}

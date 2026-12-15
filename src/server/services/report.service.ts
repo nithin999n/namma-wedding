@@ -1,0 +1,152 @@
+import "server-only";
+import type { ProfileStatus, ReportReason } from "@/generated/prisma/client";
+import { db } from "@/server/db";
+import { AppError } from "@/server/http";
+import { ErrorCode } from "@/lib/api-types";
+import { REPORT_REASON_LABELS } from "@/lib/validation/report";
+import type { AuthUser } from "@/server/auth/session";
+import { sendNotification } from "@/server/providers/email";
+import { profileReportedEmail } from "@/server/emails/notification-emails";
+import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
+import { getViewer, visibleTo } from "@/server/services/search.service";
+import { adminProfileSelect, toAdminProfile, type AdminProfile } from "@/server/services/admin.service";
+
+/** Open reports from this many different members hide a live profile until an admin checks it. */
+export const AUTO_HIDE_REPORTS = 3;
+
+/** How many different members have an open report on this account. */
+function openReporters(reportedId: string): Promise<number> {
+  return db.report
+    .groupBy({ by: ["reporterId"], where: { reportedId, status: "OPEN" } })
+    .then((rows) => rows.length);
+}
+
+/**
+ * A member reports a profile they can see. One open report per member per profile. Once members from
+ * AUTO_HIDE_REPORTS different accounts have open reports, a live profile is hidden automatically until
+ * an admin restores or blocks it. The support inbox is emailed about every report.
+ */
+export async function reportProfile(
+  user: AuthUser,
+  profileCode: string,
+  input: { reason: ReportReason; details: string | null },
+): Promise<{ autoHidden: boolean }> {
+  await enforceRateLimits([[RateRules.reportEmail, user.email]]);
+  const viewer = await getViewer(user.id);
+  const target = await db.profile.findFirst({
+    where: { AND: [visibleTo(viewer), { profileCode: profileCode.toUpperCase() }] },
+    select: { id: true, userId: true, profileCode: true },
+  });
+  if (!target) throw new AppError(ErrorCode.NOT_FOUND, "This profile is not available.", 404);
+
+  const already = await db.report.findFirst({
+    where: { reporterId: user.id, reportedId: target.userId, status: "OPEN" },
+    select: { id: true },
+  });
+  if (already) {
+    throw new AppError(ErrorCode.CONFLICT, "You have already reported this profile. Our team will look into it.", 409);
+  }
+  await db.report.create({
+    data: { reporterId: user.id, reportedId: target.userId, reason: input.reason, details: input.details },
+  });
+
+  const reporters = await openReporters(target.userId);
+  let autoHidden = false;
+  if (reporters >= AUTO_HIDE_REPORTS) {
+    // Only a live profile; never undoes a block. moderatedBy stays empty: no admin has looked yet.
+    const { count } = await db.profile.updateMany({
+      where: { id: target.id, status: "LIVE" },
+      data: {
+        status: "HIDDEN",
+        hiddenReason: `Hidden automatically after reports from ${reporters} members`,
+        moderatedAt: null,
+        moderatedById: null,
+      },
+    });
+    autoHidden = count === 1;
+  }
+  sendNotification(
+    profileReportedEmail({
+      profileCode: target.profileCode,
+      reason: REPORT_REASON_LABELS[input.reason],
+      details: input.details,
+      openReports: reporters,
+      autoHidden,
+    }),
+  );
+  return { autoHidden };
+}
+
+// ─── Admin queue ─────────────────────────────────────────────
+
+export interface ReportItem {
+  id: string;
+  reason: ReportReason;
+  details: string | null;
+  createdAt: string;
+  /** The reporter's own profile ID (or their email if they have none), so the admin can follow up. */
+  reporter: string;
+}
+
+export interface ReportedProfile {
+  profile: AdminProfile;
+  status: ProfileStatus;
+  /** Every live photo, so an inappropriate one can be removed from here. */
+  photoIds: string[];
+  reports: ReportItem[];
+  /** Different members with an open report. */
+  reporters: number;
+}
+
+/**
+ * Profiles with open reports: automatically hidden ones first (they are waiting on us), then by how many
+ * members reported them, then the oldest report. Admin-only data.
+ */
+export async function listReportedProfiles(limit = 30): Promise<ReportedProfile[]> {
+  const open = await db.report.findMany({
+    where: { status: "OPEN" },
+    orderBy: { createdAt: "asc" },
+    take: 500,
+    select: {
+      id: true, reason: true, details: true, createdAt: true, reportedId: true, reporterId: true,
+      reporter: { select: { email: true, profile: { select: { profileCode: true } } } },
+    },
+  });
+  const byUser = new Map<string, typeof open>();
+  for (const r of open) byUser.set(r.reportedId, [...(byUser.get(r.reportedId) ?? []), r]);
+  if (!byUser.size) return [];
+
+  const profiles = await db.profile.findMany({
+    where: { userId: { in: [...byUser.keys()] }, user: { status: { not: "DELETED" } } },
+    select: {
+      ...adminProfileSelect,
+      userId: true,
+      photos: { where: { status: "LIVE" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], select: { id: true } },
+    },
+  });
+  const now = new Date();
+  const list: ReportedProfile[] = profiles.map((p) => {
+    const reports = byUser.get(p.userId) ?? [];
+    return {
+      profile: toAdminProfile(p, now),
+      status: p.status,
+      photoIds: p.photos.map((x) => x.id),
+      reporters: new Set(reports.map((r) => r.reporterId)).size,
+      reports: reports.map((r) => ({
+        id: r.id,
+        reason: r.reason,
+        details: r.details,
+        createdAt: r.createdAt.toISOString(),
+        reporter: r.reporter.profile?.profileCode ?? r.reporter.email,
+      })),
+    };
+  });
+  const autoHidden = (x: ReportedProfile) => (x.status === "HIDDEN" ? 0 : 1);
+  list.sort(
+    (a, b) =>
+      autoHidden(a) - autoHidden(b) ||
+      b.reporters - a.reporters ||
+      a.reports[0]!.createdAt.localeCompare(b.reports[0]!.createdAt),
+  );
+  return list.slice(0, limit);
+}

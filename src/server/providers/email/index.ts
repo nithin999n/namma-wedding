@@ -68,7 +68,7 @@ export function logEmailFailure(subject: string, err: unknown): void {
 }
 
 /**
- * For update emails (welcome, profile approved…): the action has already succeeded,
+ * For update emails (welcome, profile live…): the action has already succeeded,
  * so a mail problem is logged and never turned into an error for the user.
  */
 export function sendNotification(message: EmailMessage): void {

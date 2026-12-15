@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ABOUT_ME_MIN, LABELS } from "@/lib/validation/profile";
 import type { ProfileFormValues } from "@/lib/profile-form-values";
+import { contactInfoMessage, findContactInfo } from "@/lib/contact-filter";
 
 export type StepId =
   | "basic"
@@ -43,7 +44,7 @@ export const STEPS: readonly StepDef[] = [
   { id: "horoscope", name: "Horoscope", title: "Horoscope details", intro: "Optional. Skip this if you don't follow horoscopes. Shown only to paid members.", icon: SunMoonIcon, optional: true },
   { id: "about", name: "About me", title: "A few words about you", intro: "This is the first thing families read.", icon: MessageSquareQuoteIcon },
   { id: "partner", name: "Partner", title: "Who are you looking for?", intro: "We use this to suggest matches. Leave anything blank to mean \"any\".", icon: HeartIcon },
-  { id: "review", name: "Review", title: "Check and submit", intro: "Look over your details, then send your profile to our team for review.", icon: ClipboardCheckIcon },
+  { id: "review", name: "Review", title: "Check and publish", intro: "Look over your details, then publish your profile. It goes live straight away.", icon: ClipboardCheckIcon },
 ];
 
 export const stepIndex = (id: StepId) => STEPS.findIndex((s) => s.id === id);
@@ -52,7 +53,18 @@ export const isStepId = (v: string | null | undefined): v is StepId => STEPS.som
 
 type Errors = Record<string, string>;
 
-/** Required fields per step: the same rules the server uses before a profile can be submitted. */
+type TextField = Exclude<keyof ProfileFormValues, "partner">;
+/** Free-text fields per step that must not contain contact details (the server checks them all again). */
+const STEP_TEXT: Partial<Record<StepId, TextField[]>> = {
+  basic: ["caste", "subCaste", "gothra"],
+  location: ["city", "country"],
+  career: ["highestEducation", "educationField", "occupation", "employer"],
+  family: ["fatherOccupation", "motherOccupation"],
+  horoscope: ["placeOfBirth"],
+  about: ["aboutMe"],
+};
+
+/** Required fields per step: the same rules the server uses before a profile can be published. */
 export function stepErrors(id: StepId, v: ProfileFormValues): Errors {
   const e: Errors = {};
   const need = (key: string, value: string, message: string) => {
@@ -99,6 +111,16 @@ export function stepErrors(id: StepId, v: ProfileFormValues): Errors {
       break;
     default:
       break;
+  }
+  for (const key of STEP_TEXT[id] ?? []) {
+    const kinds = findContactInfo(String(v[key] ?? ""));
+    if (kinds.length && !e[key]) e[key] = contactInfoMessage(kinds);
+  }
+  if (id === "partner") {
+    for (const key of ["notes", "castes", "educations", "locations"] as const) {
+      const kinds = findContactInfo(v.partner[key]);
+      if (kinds.length) e[`partner.${key}`] = contactInfoMessage(kinds);
+    }
   }
   return e;
 }

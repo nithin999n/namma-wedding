@@ -14,8 +14,8 @@ import { KasutiPattern } from "@/components/brand/kasuti-pattern";
 const REASONS: Array<{ icon: LucideIcon; title: string; text: string }> = [
   {
     icon: BadgeCheckIcon,
-    title: "Every profile reviewed",
-    text: "Our team checks each profile and photo before it appears in search. Profiles that look fake or misleading are rejected.",
+    title: "Monitored by our team",
+    text: "Our team monitors profiles and acts quickly on reports. Fake or misleading profiles are hidden or blocked, and phone numbers and links are kept out of profile text.",
   },
   {
     icon: LockKeyholeIcon,
@@ -35,7 +35,7 @@ const REASONS: Array<{ icon: LucideIcon; title: string; text: string }> = [
   {
     icon: HandHeartIcon,
     title: "Report a concern",
-    text: "Tell us about any profile that seems fake or behaves badly. Just send its profile ID; our team looks into every report.",
+    text: "Tap \"Report this profile\" on any profile that seems fake or behaves badly. Our team looks into every report, and the member never knows who reported them.",
   },
   {
     icon: HeadsetIcon,

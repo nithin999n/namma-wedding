@@ -32,7 +32,7 @@ export default function OpenGraphImage() {
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
           <div style={{ fontSize: 64, fontWeight: 700, lineHeight: 1.08 }}>Find your life partner, the Namma way.</div>
           <div style={{ marginTop: 28, fontSize: 28, color: "#e8d7a6" }}>
-            Kannada matrimony · Every profile reviewed · Privacy first
+            Kannada matrimony · Email-verified members · Privacy first
           </div>
         </div>
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 14, background: "#c8a545" }} />

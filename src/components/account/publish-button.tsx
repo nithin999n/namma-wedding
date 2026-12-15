@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
- * Opens the last step of profile setup, where the member checks their details,
- * gives consent and sends the profile for review (DRAFT / REJECTED → PENDING_REVIEW).
+ * Opens the last step of profile setup, where the member checks their details, gives consent and
+ * publishes the profile (DRAFT → LIVE, straight away: there is no pre-approval).
  */
-export function SubmitReviewButton({ className, variant = "default" }: { className?: string; variant?: "default" | "gold" }) {
+export function PublishButton({ className, variant = "default" }: { className?: string; variant?: "default" | "gold" }) {
   return (
     <Button
       asChild
@@ -19,7 +19,7 @@ export function SubmitReviewButton({ className, variant = "default" }: { classNa
     >
       <Link href="/account/setup?step=review">
         <SendIcon className="size-4" aria-hidden="true" />
-        Review and submit
+        Check and publish
       </Link>
     </Button>
   );

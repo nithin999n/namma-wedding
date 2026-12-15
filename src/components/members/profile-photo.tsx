@@ -8,7 +8,7 @@ type Size = "card" | "large";
 
 /**
  * A member's photo slot:
- * - an approved photo, served by the access-checked photo route (no Next image optimiser: it could not pass the login)
+ * - a live photo, served by the access-checked photo route (no Next image optimiser: it could not pass the login)
  * - "paid members only": a blurred stand-in with a lock. It is not a blurred copy of the photo, so nothing leaks.
  * - no photo yet: the member's initial on a Kasuti-patterned panel (never a stock photo of a person)
  */

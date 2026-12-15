@@ -69,13 +69,13 @@ export default function PlansPage() {
         <div className="mt-10 space-y-3 rounded-2xl border border-gold/40 bg-secondary/50 p-6 text-sm leading-relaxed text-muted-foreground">
           <p>
             <strong className="text-foreground">How to buy:</strong> register for free and verify your email, then
-            choose a plan. You do not need to wait for your profile to be approved to buy. Payments are processed
+            choose a plan. You can buy before your profile is finished. Payments are processed
             securely by our payment gateway partner using UPI, cards, net banking or wallets, and your membership is
             activated as soon as the payment is confirmed.
           </p>
           <p>
-            <strong className="text-foreground">Being found by others:</strong> complete your profile and submit it for
-            review. Your profile appears in search and matches once our team has approved it.
+            <strong className="text-foreground">Being found by others:</strong> complete your profile and publish it. It
+            appears in search and matches straight away. Our team monitors profiles and acts quickly on reports.
           </p>
           <p>
             Please read our <Link href="/refund-policy" className="font-medium text-primary underline">Refund &amp; Cancellation Policy</Link>{" "}

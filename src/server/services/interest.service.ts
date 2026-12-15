@@ -11,16 +11,18 @@ import { Prisma } from "@/generated/prisma/client";
 export type InterestDecision = "ACCEPT" | "DECLINE";
 
 /**
- * Send an interest. Paid members only, and their own profile must be approved, because the other
- * member will want to open it before replying (unapproved profiles are not visible to anyone).
+ * Send an interest. Paid members only, and their own profile must be live, because the other
+ * member will want to open it before replying (drafts and hidden profiles are not visible to anyone).
  */
 export async function sendInterest(userId: string, profileCode: string, message: string | null): Promise<{ id: string }> {
   const viewer = await getViewer(userId);
   await requireActiveSubscription(userId, "send interests");
-  if (viewer.profileStatus !== "APPROVED") {
+  if (viewer.profileStatus !== "LIVE") {
     throw new AppError(
       ErrorCode.FORBIDDEN,
-      "Your profile must be approved before you can send interests, so members can see who you are.",
+      viewer.profileStatus === "DRAFT"
+        ? "Please publish your profile before sending interests, so members can see who you are."
+        : "Your profile is hidden at the moment, so you cannot send interests. Please contact us.",
       403,
     );
   }
@@ -133,9 +135,9 @@ export async function listInterests(userId: string): Promise<InterestLists> {
     }),
   ]);
 
-  // Same visibility rule as search: only approved, active, opposite-gender profiles are shown.
+  // Same visibility rule as search: only live, active, opposite-gender profiles are shown.
   const show = (p: Prisma.ProfileGetPayload<{ select: typeof select }> | null) =>
-    p && p.status === "APPROVED" && p.gender !== viewer.gender && p.user.status === "ACTIVE" ? toCard(p, viewer.isPaid) : null;
+    p && p.status === "LIVE" && p.gender !== viewer.gender && p.user.status === "ACTIVE" ? toCard(p, viewer.isPaid) : null;
 
   return {
     received: received.map((i) => ({ id: i.id, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.sender.profile) })),

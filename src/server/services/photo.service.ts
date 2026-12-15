@@ -7,11 +7,11 @@ import { MAX_PHOTOS, type PhotoSize } from "@/lib/photo-rules";
 import type { AuthUser } from "@/server/auth/session";
 import { getStorage } from "@/server/providers/storage";
 import { sendNotification } from "@/server/providers/email";
-import { photoRejectedEmail } from "@/server/emails/notification-emails";
+import { photoRemovedEmail } from "@/server/emails/notification-emails";
 import { PhotoFileError, processPhoto } from "@/server/photos/image";
 import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { getActiveSubscription } from "@/server/services/membership.service";
-import type { PhotoVisibility } from "@/generated/prisma/client";
+import type { PhotoStatus, PhotoVisibility, ProfileStatus } from "@/generated/prisma/client";
 
 // ─── Files ───────────────────────────────────────────────────
 
@@ -32,8 +32,9 @@ async function removeFiles(storageKey: string): Promise<void> {
 
 export interface MyPhoto {
   id: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  rejectionReason: string | null;
+  status: PhotoStatus;
+  /** Why the team removed it (REMOVED only). */
+  removedReason: string | null;
   isPrimary: boolean;
   width: number;
   height: number;
@@ -51,13 +52,13 @@ async function myProfile(userId: string) {
   return profile;
 }
 
-/** The member's photos in their order. The owner sees every status, with the reason if one was rejected. */
+/** The member's photos in their order. The owner also sees photos the team removed, with the reason. */
 export async function listMyPhotos(userId: string): Promise<MyPhotos> {
   const profile = await myProfile(userId);
   const photos = await db.photo.findMany({
     where: { profileId: profile.id },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    select: { id: true, status: true, rejectionReason: true, isPrimary: true, width: true, height: true },
+    select: { id: true, status: true, removedReason: true, isPrimary: true, width: true, height: true },
   });
   return { photos, visibility: profile.photoVisibility, max: MAX_PHOTOS };
 }
@@ -67,8 +68,9 @@ const tooMany = () =>
 
 /**
  * Upload one photo. The file is checked by its contents, resized into a large WebP and a thumbnail with
- * all metadata (EXIF, GPS) removed, and saved under a random name. It waits for admin approval before
- * anyone else can see it. The member's first photo becomes the main photo.
+ * all metadata (EXIF, GPS) removed, and saved under a random name. It is live straight away (the team
+ * spot-checks new photos and can remove one). The first photo, or the first after a removed main photo,
+ * becomes the main photo.
  */
 export async function uploadPhoto(user: AuthUser, file: Buffer): Promise<MyPhotos> {
   await enforceRateLimits([[RateRules.photoUploadEmail, user.email]]);
@@ -95,8 +97,10 @@ export async function uploadPhoto(user: AuthUser, file: Buffer): Promise<MyPhoto
     await db.$transaction(async (tx) => {
       // Lock the profile row so two uploads at once cannot both pass the limit.
       await tx.$queryRaw`SELECT id FROM \`Profile\` WHERE id = ${profile.id} FOR UPDATE`;
-      const existing = await tx.photo.findMany({ where: { profileId: profile.id }, select: { sortOrder: true, isPrimary: true } });
+      const existing = await tx.photo.findMany({ where: { profileId: profile.id }, select: { sortOrder: true, isPrimary: true, status: true } });
       if (existing.length >= MAX_PHOTOS) throw tooMany();
+      const needsPrimary = !existing.some((p) => p.isPrimary && p.status === "LIVE");
+      if (needsPrimary) await tx.photo.updateMany({ where: { profileId: profile.id, isPrimary: true }, data: { isPrimary: false } });
       await tx.photo.create({
         data: {
           profileId: profile.id,
@@ -104,7 +108,7 @@ export async function uploadPhoto(user: AuthUser, file: Buffer): Promise<MyPhoto
           width: processed.width,
           height: processed.height,
           sizeBytes: processed.large.length,
-          isPrimary: !existing.some((p) => p.isPrimary),
+          isPrimary: needsPrimary,
           sortOrder: existing.reduce((max, p) => Math.max(max, p.sortOrder + 1), 0),
         },
       });
@@ -119,13 +123,26 @@ export async function uploadPhoto(user: AuthUser, file: Buffer): Promise<MyPhoto
 async function ownPhoto(userId: string, photoId: string) {
   const photo = await db.photo.findFirst({
     where: { id: photoId, profile: { userId } },
-    select: { id: true, profileId: true, storageKey: true, isPrimary: true },
+    select: { id: true, profileId: true, storageKey: true, isPrimary: true, status: true },
   });
   if (!photo) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);
   return photo;
 }
 
-/** Delete a photo and its files. If it was the main photo, the next one in order becomes the main photo. */
+/** Makes the first live photo (in the member's order) the main photo, if no live photo is. */
+async function ensureLivePrimary(tx: Pick<typeof db, "photo">, profileId: string): Promise<void> {
+  const photos = await tx.photo.findMany({
+    where: { profileId },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: { id: true, isPrimary: true, status: true },
+  });
+  if (photos.some((p) => p.isPrimary && p.status === "LIVE")) return;
+  const next = photos.find((p) => p.status === "LIVE");
+  await tx.photo.updateMany({ where: { profileId, isPrimary: true }, data: { isPrimary: false } });
+  if (next) await tx.photo.update({ where: { id: next.id }, data: { isPrimary: true } });
+}
+
+/** Delete a photo and its files. If it was the main photo, the next live one in order becomes the main photo. */
 export async function deleteMyPhoto(userId: string, photoId: string): Promise<MyPhotos> {
   const photo = await ownPhoto(userId, photoId);
   await db.$transaction(async (tx) => {
@@ -133,12 +150,10 @@ export async function deleteMyPhoto(userId: string, photoId: string): Promise<My
     const rest = await tx.photo.findMany({
       where: { profileId: photo.profileId },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      select: { id: true, isPrimary: true },
+      select: { id: true },
     });
-    const needsPrimary = !rest.some((p) => p.isPrimary);
-    for (const [i, p] of rest.entries()) {
-      await tx.photo.update({ where: { id: p.id }, data: { sortOrder: i, ...(needsPrimary && i === 0 ? { isPrimary: true } : {}) } });
-    }
+    for (const [i, p] of rest.entries()) await tx.photo.update({ where: { id: p.id }, data: { sortOrder: i } });
+    await ensureLivePrimary(tx, photo.profileId);
   });
   await removeFiles(photo.storageKey).catch((err: unknown) => console.error("[photos] could not delete files:", err));
   return listMyPhotos(userId);
@@ -147,6 +162,9 @@ export async function deleteMyPhoto(userId: string, photoId: string): Promise<My
 /** Choose the main photo (shown on cards and first on the profile). */
 export async function setPrimaryPhoto(userId: string, photoId: string): Promise<MyPhotos> {
   const photo = await ownPhoto(userId, photoId);
+  if (photo.status !== "LIVE") {
+    throw new AppError(ErrorCode.CONFLICT, "Our team removed this photo, so it cannot be your main photo. Please delete it.", 409);
+  }
   await db.$transaction([
     db.photo.updateMany({ where: { profileId: photo.profileId, isPrimary: true }, data: { isPrimary: false } }),
     db.photo.update({ where: { id: photo.id }, data: { isPrimary: true } }),
@@ -164,17 +182,17 @@ export async function reorderMyPhotos(userId: string, ids: string[]): Promise<My
   return listMyPhotos(userId);
 }
 
-/** Who can see the photos. Does not send the profile back for review. */
+/** Who can see the photos. */
 export async function setPhotoVisibility(userId: string, visibility: PhotoVisibility): Promise<MyPhotos> {
   const profile = await myProfile(userId);
   await db.profile.update({ where: { id: profile.id }, data: { photoVisibility: visibility } });
   return listMyPhotos(userId);
 }
 
-/** The owner's main photo (any status) for their own dashboard and profile page. */
+/** The owner's main live photo for their own dashboard and profile page. */
 export async function myMainPhoto(userId: string): Promise<{ id: string; status: MyPhoto["status"] } | null> {
   return db.photo.findFirst({
-    where: { profile: { userId }, status: { not: "REJECTED" } },
+    where: { profile: { userId }, status: "LIVE" },
     orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
     select: { id: true, status: true },
   });
@@ -187,15 +205,15 @@ const opposite = (g: "MALE" | "FEMALE") => (g === "MALE" ? "FEMALE" : "MALE");
 /**
  * Who may see a photo:
  * - its owner (any status) and admins
- * - other members: only an APPROVED photo of a profile they can see in search (approved, active account,
- *   opposite gender), and for "paid members only" profiles only while they have a paid membership.
+ * - other members: only a LIVE photo (not removed by the team) of a profile they can see in search (live,
+ *   active account, opposite gender), and for "paid members only" profiles only while they have a paid membership.
  * Everything else is answered as "not found", so photo ids cannot be probed.
  */
 async function mayView(viewer: AuthUser, photo: { status: string; profile: { userId: string; status: string; gender: "MALE" | "FEMALE"; photoVisibility: PhotoVisibility; user: { status: string } } }): Promise<boolean> {
   if (viewer.role === "ADMIN" || photo.profile.userId === viewer.id) return true;
-  if (photo.status !== "APPROVED") return false;
+  if (photo.status !== "LIVE") return false;
   const p = photo.profile;
-  if (p.status !== "APPROVED" || p.user.status !== "ACTIVE") return false;
+  if (p.status !== "LIVE" || p.user.status !== "ACTIVE") return false;
   const own = await db.profile.findUnique({ where: { userId: viewer.id }, select: { gender: true } });
   if (!own || p.gender !== opposite(own.gender)) return false;
   if (p.photoVisibility === "PAID_MEMBERS") return (await getActiveSubscription(viewer.id)) !== null;
@@ -218,38 +236,36 @@ export async function readPhoto(viewer: AuthUser, photoId: string, size: PhotoSi
   return data;
 }
 
-// ─── Admin review ────────────────────────────────────────────
+// ─── Admin: spot-check new photos, remove with a reason ──────
 
-export interface PendingPhoto {
+export interface NewPhoto {
   id: string;
   createdAt: string;
-  width: number;
-  height: number;
   isPrimary: boolean;
+  profileId: string;
   profileCode: string;
   fullName: string;
   gender: "MALE" | "FEMALE";
-  profileStatus: "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  profileStatus: ProfileStatus;
   email: string;
 }
 
-/** Oldest first. Admin-only data. */
-export async function listPendingPhotos(limit = 30): Promise<PendingPhoto[]> {
+/** Newest live photos first, so the team can spot-check what members add. Admin-only data. */
+export async function listNewPhotos(limit = 48): Promise<NewPhoto[]> {
   const rows = await db.photo.findMany({
-    where: { status: "PENDING", profile: { user: { status: "ACTIVE" } } },
-    orderBy: { createdAt: "asc" },
+    where: { status: "LIVE", profile: { user: { status: { not: "DELETED" } } } },
+    orderBy: { createdAt: "desc" },
     take: limit,
     select: {
-      id: true, createdAt: true, width: true, height: true, isPrimary: true,
-      profile: { select: { profileCode: true, firstName: true, lastName: true, gender: true, status: true, user: { select: { email: true } } } },
+      id: true, createdAt: true, isPrimary: true,
+      profile: { select: { id: true, profileCode: true, firstName: true, lastName: true, gender: true, status: true, user: { select: { email: true } } } },
     },
   });
   return rows.map((r) => ({
     id: r.id,
     createdAt: r.createdAt.toISOString(),
-    width: r.width,
-    height: r.height,
     isPrimary: r.isPrimary,
+    profileId: r.profile.id,
     profileCode: r.profile.profileCode,
     fullName: `${r.profile.firstName} ${r.profile.lastName}`.trim(),
     gender: r.profile.gender,
@@ -258,38 +274,31 @@ export async function listPendingPhotos(limit = 30): Promise<PendingPhoto[]> {
   }));
 }
 
-/** Approve a photo, or reject it with a reason the member sees (and is emailed). */
-export async function reviewPhoto(params: {
-  adminId: string;
-  photoId: string;
-  decision: "APPROVE" | "REJECT";
-  reason?: string | null;
-}): Promise<void> {
-  const reason = params.reason?.trim() || null;
-  if (params.decision === "REJECT" && !reason) {
-    throw new AppError(ErrorCode.VALIDATION_ERROR, "Please give a reason so the member knows what to change.", 400, {
-      fields: { reason: "Required when rejecting" },
+/**
+ * Remove a photo: nobody but its owner (and admins) can see it any more. The member sees the reason under
+ * the photo and is emailed it. The files are kept until the member deletes the photo, so they can see
+ * which one it was. A removed main photo hands "main photo" to the next live one.
+ */
+export async function removePhoto(params: { adminId: string; photoId: string; reason: string }): Promise<void> {
+  const reason = params.reason.trim();
+  if (!reason) {
+    throw new AppError(ErrorCode.VALIDATION_ERROR, "Please give a reason so the member knows why.", 400, {
+      fields: { reason: "Required" },
     });
   }
-  const { count } = await db.photo.updateMany({
-    where: { id: params.photoId, status: "PENDING" },
-    data: {
-      status: params.decision === "APPROVE" ? "APPROVED" : "REJECTED",
-      rejectionReason: params.decision === "REJECT" ? reason : null,
-      reviewedAt: new Date(),
-      reviewedById: params.adminId,
-    },
+  const photo = await db.photo.findUnique({
+    where: { id: params.photoId },
+    select: { profileId: true, profile: { select: { firstName: true, user: { select: { email: true } } } } },
   });
-  if (count === 0) {
-    const exists = await db.photo.findUnique({ where: { id: params.photoId }, select: { id: true } });
-    if (!exists) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);
-    throw new AppError(ErrorCode.CONFLICT, "This photo is no longer waiting for review.", 409);
-  }
-  if (params.decision === "REJECT") {
-    const owner = await db.photo.findUniqueOrThrow({
-      where: { id: params.photoId },
-      select: { profile: { select: { firstName: true, user: { select: { email: true } } } } },
+  if (!photo) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);
+  const removed = await db.$transaction(async (tx) => {
+    const { count } = await tx.photo.updateMany({
+      where: { id: params.photoId, status: "LIVE" },
+      data: { status: "REMOVED", removedReason: reason, removedAt: new Date(), removedById: params.adminId },
     });
-    sendNotification(photoRejectedEmail({ to: owner.profile.user.email, name: owner.profile.firstName, reason: reason ?? "" }));
-  }
+    if (count === 1) await ensureLivePrimary(tx, photo.profileId);
+    return count === 1;
+  });
+  if (!removed) throw new AppError(ErrorCode.CONFLICT, "This photo was already removed.", 409);
+  sendNotification(photoRemovedEmail({ to: photo.profile.user.email, name: photo.profile.firstName, reason }));
 }

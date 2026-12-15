@@ -40,11 +40,17 @@ export default function TermsPage() {
         <li>One person may hold only one profile.</li>
       </ul>
 
-      <h2>4. Profile review</h2>
+      <h2>4. Publishing, monitoring and reports</h2>
       <p>
-        Our team reviews profiles and photos before they appear in search. We may reject, edit, hide or remove any
-        profile or photo that breaks these terms, appears fake or misleading, or is inappropriate. Our review reduces
-        risk but does not guarantee that the information members provide is true.
+        Your profile and photos appear to other members as soon as you publish them. They are not checked in
+        advance: our team monitors profiles and acts quickly on reports. Phone numbers, email addresses and links
+        are not allowed in profile text, and you must be of legal marriage age (18 for women, 21 for men).
+      </p>
+      <p>
+        Members can report a profile that seems fake, abusive, already married or inappropriate. We may remove
+        any photo, and hide or block any profile or account, that breaks these terms, appears fake or misleading,
+        or is inappropriate. A profile reported by several members may be hidden automatically until our team
+        checks it. Monitoring reduces risk but does not guarantee that the information members provide is true.
       </p>
 
       <h2>5. Conduct</h2>
@@ -64,8 +70,8 @@ export default function TermsPage() {
       <h2>6. Paid memberships</h2>
       <ul>
         <li>Paid plans are listed on our <Link href="/plans">Membership plans</Link> page with their price in Indian rupees, duration and contact-view limit. The price shown is the final amount you pay.</li>
-        <li>Any member with a verified email address whose account is not suspended can buy a membership. You do not need to wait for your profile to be approved.</li>
-        <li>Buying a membership does not approve your profile. Your profile appears in search and recommended matches only after our team has reviewed and approved it, and a membership does not change how we review it.</li>
+        <li>Any member with a verified email address whose account is not suspended can buy a membership, whether or not their profile is published.</li>
+        <li>Your profile appears in search and recommended matches once you publish it. A membership does not change how we monitor profiles or act on reports, and a profile hidden or blocked for breaking these terms stays hidden even if you have a membership.</li>
         <li>A membership starts when the payment is confirmed and ends after the period shown. It does not renew automatically.</li>
         <li>Memberships are personal to the account that bought them and cannot be transferred.</li>
         <li>Payments are processed by our payment gateway partner. We may change plan prices in future; this does not affect memberships already purchased.</li>

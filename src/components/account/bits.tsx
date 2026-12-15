@@ -4,13 +4,14 @@ import { Button } from "@/components/ui/button";
 import { Rangoli } from "@/components/brand/rangoli";
 import { cn } from "@/lib/utils";
 
-export type ProfileStatus = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+/** DRAFT → LIVE when the member publishes (no pre-approval); HIDDEN / BLOCKED only by the team or member reports. */
+export type ProfileStatus = "DRAFT" | "LIVE" | "HIDDEN" | "BLOCKED";
 
 const STATUS: Record<ProfileStatus, { label: string; className: string }> = {
-  DRAFT: { label: "Incomplete", className: "bg-muted text-foreground/75 ring-border" },
-  PENDING_REVIEW: { label: "In review", className: "bg-gold/20 text-[#6b5414] ring-gold/50" },
-  APPROVED: { label: "Approved", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  REJECTED: { label: "Needs changes", className: "bg-red-50 text-red-800 ring-red-200" },
+  DRAFT: { label: "Not published", className: "bg-muted text-foreground/75 ring-border" },
+  LIVE: { label: "Live", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  HIDDEN: { label: "Hidden", className: "bg-gold/20 text-[#6b5414] ring-gold/50" },
+  BLOCKED: { label: "Blocked", className: "bg-red-50 text-red-800 ring-red-200" },
 };
 
 export function StatusBadge({ status, className }: { status: ProfileStatus; className?: string }) {

@@ -4,7 +4,7 @@ import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { getActiveSubscription, type ActiveSubscription } from "@/server/services/membership.service";
 import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard, type Viewer } from "@/server/services/search.service";
-import { approvedPhotosOrder } from "@/server/photos/refs";
+import { livePhotosOrder } from "@/server/photos/refs";
 import { Prisma } from "@/generated/prisma/client";
 
 /**
@@ -68,13 +68,13 @@ export interface InterestState {
 
 export interface ProfileView {
   card: ProfileCard;
-  /** Every approved photo the viewer may see, main photo first. Empty when none, or when they are for paid members only. */
+  /** Every live photo the viewer may see, main photo first. Empty when none, or when they are for paid members only. */
   photoIds: string[];
   /** Null for free viewers: locked sections are drawn without any data. */
   details: PaidDetails | null;
   contact: ContactState;
   interest: InterestState | null;
-  viewer: { isPaid: boolean; profileApproved: boolean };
+  viewer: { isPaid: boolean; profileLive: boolean };
 }
 
 /** The profile behind a public profile ID, if this viewer may see it at all. */
@@ -142,7 +142,7 @@ export async function getProfileView(userId: string, profileCode: string): Promi
   const card = toCard(target, viewer.isPaid);
   const photoIds =
     card.photo.kind === "PHOTO"
-      ? (await db.photo.findMany({ where: { profileId: target.id, status: "APPROVED" }, orderBy: [...approvedPhotosOrder], select: { id: true } })).map((x) => x.id)
+      ? (await db.photo.findMany({ where: { profileId: target.id, status: "LIVE" }, orderBy: [...livePhotosOrder], select: { id: true } })).map((x) => x.id)
       : [];
 
   return {
@@ -151,7 +151,7 @@ export async function getProfileView(userId: string, profileCode: string): Promi
     details,
     contact,
     interest,
-    viewer: { isPaid: sub !== null, profileApproved: viewer.profileStatus === "APPROVED" },
+    viewer: { isPaid: sub !== null, profileLive: viewer.profileStatus === "LIVE" },
   };
 }
 

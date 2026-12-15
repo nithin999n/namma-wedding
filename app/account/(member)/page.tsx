@@ -29,18 +29,20 @@ import { matchesEmptyState } from "@/components/account/member-states";
 export const metadata: Metadata = { title: "My account" };
 
 const STATUS_LINE: Record<MemberOverview["profile"]["status"], string> = {
-  DRAFT: "Complete your profile and send it for review. Our team checks every profile before it goes live.",
-  PENDING_REVIEW: "Thank you! Our team is reviewing your profile. We will let you know as soon as it is approved.",
-  APPROVED: "Your profile is live. Members can now find you in search and recommended matches.",
-  REJECTED: "Your profile needs a few changes before it can go live. See the note on your profile page.",
+  DRAFT: "Complete your profile and publish it. It goes live straight away, so members can find you in search and matches.",
+  LIVE: "Your profile is live. Members can now find you in search and recommended matches.",
+  HIDDEN: "Your profile is hidden from other members at the moment. Please contact us if you have questions.",
+  BLOCKED: "Your profile is blocked. Please contact us if you have questions.",
 };
 
 function WelcomeCard({ o, photos }: { o: MemberOverview; photos: MyPhoto[] }) {
   const { profile, completeness } = o;
   const cta =
-    profile.status === "DRAFT" || profile.status === "REJECTED"
-      ? { href: "/account/profile/edit", label: completeness.ready ? "Review and submit" : "Complete my profile" }
-      : { href: "/account/profile", label: "View my profile" };
+    profile.status === "DRAFT"
+      ? { href: "/account/profile/edit", label: completeness.ready ? "Check and publish" : "Complete my profile" }
+      : profile.status === "LIVE"
+        ? { href: "/account/profile", label: "View my profile" }
+        : { href: "/contact", label: "Contact us" };
   return (
     <Reveal className="relative overflow-hidden rounded-3xl bg-primary text-primary-foreground shadow-[0_30px_80px_-40px_rgba(79,10,26,0.8)]">
       <KasutiPattern className="absolute inset-0 h-full w-full text-gold opacity-[0.12]" />
@@ -141,7 +143,7 @@ function MembershipCard({ o }: { o: MemberOverview }) {
 }
 
 function ChecklistCard({ o }: { o: MemberOverview }) {
-  const editable = o.profile.status !== "PENDING_REVIEW";
+  const editable = o.profile.status !== "BLOCKED";
   return (
     <article className="flex h-full flex-col rounded-2xl border bg-card p-6">
       <div className="flex items-start justify-between gap-4">

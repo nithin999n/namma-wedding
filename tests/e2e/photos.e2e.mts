@@ -5,7 +5,7 @@
  *   npm run test:e2e:photos          # BASE_URL defaults to http://localhost:3000
  *
  * Needs the demo data from `npm run db:seed` (test01..test04@example.test) and the admin from .env.
- * Optional: DEV_LOG=<file with the dev server's output> also checks the "photo not approved" email.
+ * Optional: DEV_LOG=<file with the dev server's output> also checks the "photo was removed" email.
  */
 import "dotenv/config";
 import { existsSync, readFileSync } from "node:fs";
@@ -100,7 +100,7 @@ async function call<T = unknown>(cookie: string | null, method: string, p: strin
 }
 
 interface MyPhotos {
-  photos: Array<{ id: string; status: string; isPrimary: boolean; rejectionReason: string | null }>;
+  photos: Array<{ id: string; status: string; isPrimary: boolean; removedReason: string | null }>;
   visibility: string;
 }
 async function upload(cookie: string | null, data: Buffer, name = "photo.jpg", type = "image/jpeg"): Promise<Res<MyPhotos>> {
@@ -149,7 +149,7 @@ check("too-small photo is refused", r.status === 415 && /too small/.test(r.json.
 r = await upload(c.f1, await fx.jpegWithGps(), "IMG_0001.jpg");
 check("JPEG with GPS uploads", r.status === 201 && r.json.data.photos.length === 1, String(r.status));
 const first = r.json.data.photos[0]!;
-check("new photo waits for approval and is the main photo", first.status === "PENDING" && first.isPrimary);
+check("new photo is live straight away and is the main photo", first.status === "LIVE" && first.isPrimary);
 
 const stored = await db.photo.findUniqueOrThrow({ where: { id: first.id } });
 check("random file name (original name not used)", /^photos\/[0-9a-f]{2}\/[0-9a-f]{32}$/.test(stored.storageKey) && !stored.storageKey.includes("IMG_0001"), stored.storageKey);
@@ -175,57 +175,60 @@ if (heic) {
   await upload(c.f1, await fx.png());
 }
 
-section("Who can see a pending photo");
+section("Who can see a new photo (no pre-approval)");
 let img = await image(c.f1, first.id);
-check("owner sees their pending photo (WebP, private cache)", img.status === 200 && img.type === "image/webp" && img.cache?.startsWith("private") === true, `${img.status} ${img.type} ${img.cache}`);
+check("owner sees their photo (WebP, private cache)", img.status === 200 && img.type === "image/webp" && img.cache?.startsWith("private") === true, `${img.status} ${img.type} ${img.cache}`);
 check("served file has no EXIF", (await sharp(img.body).metadata()).exif === undefined && !img.body.includes(fx.EXIF_MARKER));
 img = await image(c.f1, first.id, "th");
 check("thumbnail is 400px wide", img.status === 200 && (await sharp(img.body).metadata()).width === 400);
 check("no other sizes exist (no way to the original)", (await image(c.f1, first.id, "original")).status === 404);
 check("logged out: 401", (await image(null, first.id)).status === 401);
-check("other member: pending photo is hidden (404)", (await image(c.m2, first.id)).status === 404);
-check("admin can see pending photos", (await image(c.admin, first.id)).status === 200);
+img = await image(c.m2, first.id);
+check("other member (opposite gender) sees it at once", img.status === 200 && img.type === "image/webp", String(img.status));
+check("same gender cannot see it", (await image(c.f3, first.id)).status === 404);
+check("admin can see it", (await image(c.admin, first.id)).status === 200);
 check("unknown / guessed id: 404", (await image(c.m2, "cmxxxxxxxxxxxxxxxxxxxxxxx")).status === 404);
 check("path tricks in the id: 404", (await image(c.m2, "..%2F..%2F.env")).status === 404);
 let card = await cardFor(c.m2, M.f1.code);
-check("search card shows no photo before approval", card.photo.kind === "NONE" && !card.raw.includes(first.id), JSON.stringify(card.photo));
+check("search card shows the photo straight away", card.photo.kind === "PHOTO" && card.photo.id === first.id, JSON.stringify(card.photo));
 
-section("Admin review");
+section("Admin: new photos list and removal");
 const q = await call<Array<{ id: string; profileCode: string }>>(c.admin, "GET", "/admin/photos");
-check("photo is in the admin queue", q.json.data.some((p) => p.id === first.id && p.profileCode === M.f1.code));
-check("members cannot open the queue", (await call(c.m2, "GET", "/admin/photos")).status === 403);
-check("members cannot review", (await call(c.m2, "POST", `/admin/photos/${first.id}/review`, { decision: "APPROVE" })).status === 403);
-check("rejecting needs a reason", (await call(c.admin, "POST", `/admin/photos/${first.id}/review`, { decision: "REJECT" })).status === 400);
-r = await call(c.admin, "POST", `/admin/photos/${first.id}/review`, { decision: "APPROVE" });
-check("admin approves", r.status === 200);
-check("…twice is refused", (await call(c.admin, "POST", `/admin/photos/${first.id}/review`, { decision: "APPROVE" })).status === 409);
-img = await image(c.m2, first.id);
-check("other member (opposite gender) now sees it", img.status === 200 && img.type === "image/webp");
-card = await cardFor(c.m2, M.f1.code);
-check("search card now shows the photo", card.photo.kind === "PHOTO" && card.photo.id === first.id, JSON.stringify(card.photo));
-check("same gender still cannot see it", (await image(c.f3, first.id)).status === 404);
-let view = await call<{ photoIds: string[] }>(c.m2, "GET", `/profiles/${M.f1.code}`);
-check("profile page lists only approved photos", JSON.stringify(view.json.data.photoIds) === JSON.stringify([first.id]), JSON.stringify(view.json.data.photoIds));
-
+check("photo is in the admin's new photos list", q.json.data.some((p) => p.id === first.id && p.profileCode === M.f1.code));
+check("members cannot open the list", (await call(c.m2, "GET", "/admin/photos")).status === 403);
 const mineNow = await call<MyPhotos>(c.f1, "GET", "/me/photos");
 const second = mineNow.json.data.photos[1]!;
+check("members cannot remove photos", (await call(c.m2, "POST", `/admin/photos/${second.id}/remove`, { reason: "x" })).status === 403);
+check("removing needs a reason", (await call(c.admin, "POST", `/admin/photos/${second.id}/remove`, { reason: " " })).status === 400);
 const mark = DEV_LOG && existsSync(DEV_LOG) ? readFileSync(DEV_LOG, "utf8").length : -1;
-r = await call(c.admin, "POST", `/admin/photos/${second.id}/review`, { decision: "REJECT", reason: "Please add a photo where your face is clearly visible." });
-check("admin rejects with a reason", r.status === 200);
-const afterReject = await call<MyPhotos>(c.f1, "GET", "/me/photos");
-const rejected = afterReject.json.data.photos.find((p) => p.id === second.id);
-check("owner sees the rejection reason", rejected?.status === "REJECTED" && rejected.rejectionReason === "Please add a photo where your face is clearly visible.");
-check("rejected photo stays hidden from others", (await image(c.m2, second.id)).status === 404);
+r = await call(c.admin, "POST", `/admin/photos/${second.id}/remove`, { reason: "Please add a photo where your face is clearly visible." });
+check("admin removes a photo with a reason", r.status === 200);
+check("…twice is refused", (await call(c.admin, "POST", `/admin/photos/${second.id}/remove`, { reason: "again" })).status === 409);
+const afterRemove = await call<MyPhotos>(c.f1, "GET", "/me/photos");
+const removed = afterRemove.json.data.photos.find((p) => p.id === second.id);
+check("owner sees it as removed, with the reason", removed?.status === "REMOVED" && removed.removedReason === "Please add a photo where your face is clearly visible.");
+check("removed photo is hidden from others", (await image(c.m2, second.id)).status === 404);
+check("owner still sees it (to know which one)", (await image(c.f1, second.id)).status === 200);
+check("a removed photo cannot be made the main photo", (await call(c.f1, "POST", `/me/photos/${second.id}/primary`)).status === 409);
+let view = await call<{ photoIds: string[] }>(c.m2, "GET", `/profiles/${M.f1.code}`);
+check("profile page lists only live photos", JSON.stringify(view.json.data.photoIds) === JSON.stringify([first.id]), JSON.stringify(view.json.data.photoIds));
 if (mark >= 0) {
   await new Promise((res) => setTimeout(res, 800));
-  check("'photo was not approved' email sent", readFileSync(DEV_LOG!, "utf8").slice(mark).includes("One of your photos was not approved"));
+  check("'photo was removed' email sent", readFileSync(DEV_LOG!, "utf8").slice(mark).includes("One of your photos was removed"));
 }
+r = await call(c.admin, "POST", `/admin/photos/${first.id}/remove`, { reason: "Test: removing the main photo." });
+const afterMain = (await call<MyPhotos>(c.f1, "GET", "/me/photos")).json.data.photos;
+check("a removed photo is never left as the main photo", r.status === 200 && afterMain.every((p) => !(p.isPrimary && p.status === "REMOVED")), JSON.stringify(afterMain));
+card = await cardFor(c.m2, M.f1.code);
+check("with every photo removed, the search card shows no photo", card.photo.kind === "NONE" && !card.raw.includes(first.id), JSON.stringify(card.photo));
+// Put the main photo back for the next checks.
+await db.photo.update({ where: { id: first.id }, data: { status: "LIVE", removedReason: null, removedAt: null, removedById: null, isPrimary: true } });
 
 section("Privacy: paid members only");
 r = await call<MyPhotos>(c.f1, "PATCH", "/me/photos/visibility", { visibility: "PAID_MEMBERS" });
 check("owner switches to paid members only", r.status === 200 && r.json.data.visibility === "PAID_MEMBERS");
 const status = await db.profile.findUniqueOrThrow({ where: { id: M.f1.profileId }, select: { status: true } });
-check("…without sending the profile back for review", status.status === "APPROVED");
+check("…and the profile stays live", status.status === "LIVE");
 card = await cardFor(c.m2, M.f1.code);
 check("free member: blurred placeholder, and no photo id is sent", card.photo.kind === "PAID_ONLY" && !card.raw.includes(first.id), JSON.stringify(card.photo));
 check("free member: the photo URL is refused", (await image(c.m2, first.id)).status === 404);
@@ -245,8 +248,7 @@ const own = await call<{ profile: MyProfile }>(c.f1, "GET", "/me/profile");
 r = await call(c.f1, "PATCH", "/me/profile", { ...toFormValues(own.json.data.profile), photoVisibility: undefined });
 const vis = await db.profile.findUniqueOrThrow({ where: { id: M.f1.profileId }, select: { photoVisibility: true } });
 check("saving the profile form does not reset photo privacy", r.status === 200 && vis.photoVisibility === "PAID_MEMBERS", `${r.status} ${vis.photoVisibility}`);
-// Editing an approved profile sends it back for review: put the demo profile back.
-await db.profile.update({ where: { id: M.f1.profileId }, data: { status: "APPROVED" } });
+check("saving a live profile keeps it live (no re-review)", (await db.profile.findUniqueOrThrow({ where: { id: M.f1.profileId }, select: { status: true } })).status === "LIVE");
 await call(c.f1, "PATCH", "/me/photos/visibility", { visibility: "ALL_MEMBERS" });
 
 section("Order, main photo, delete, limit of 6");

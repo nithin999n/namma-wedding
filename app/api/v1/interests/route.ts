@@ -15,7 +15,7 @@ export const GET = route(async (req: NextRequest) => {
   return ok(await listInterests(user.id));
 });
 
-/** POST /api/v1/interests — send an interest (paid members with an approved profile). */
+/** POST /api/v1/interests — send an interest (paid members with a live profile). */
 export const POST = route(async (req: NextRequest) => {
   const user = await requireUser(req);
   const input = await parseJson(req, sendSchema);

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, InfoIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { SubmitReviewButton } from "@/components/account/submit-review-button";
+import { PublishButton } from "@/components/account/publish-button";
 import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
@@ -29,7 +29,7 @@ import { AGES, EDUCATION_SUGGESTIONS, HEIGHTS, type ProfileFormValues } from "@/
 
 export type { ProfileFormValues };
 
-type Status = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+type Status = "DRAFT" | "LIVE" | "HIDDEN" | "BLOCKED";
 
 interface SaveResult {
   status: Status;
@@ -159,17 +159,13 @@ export function ProfileForm({
       return;
     }
     setDirty(false);
-    if (res.data.status === "PENDING_REVIEW" && status === "APPROVED") {
-      toast.success("Saved. Your changes will be reviewed by our team before they go live.");
-    } else {
-      toast.success("Your profile is saved.");
-    }
+    toast.success(res.data.status === "LIVE" ? "Saved. Your changes are live." : "Your profile is saved.");
     setStatus(res.data.status);
     setReady(res.data.completeness?.ready ?? false);
     router.refresh();
   }
 
-  const canSubmit = !dirty && ready && (status === "DRAFT" || status === "REJECTED");
+  const canPublish = !dirty && ready && status === "DRAFT";
   const districtList = v.state === "Karnataka" ? "nw-districts" : undefined;
 
   return (
@@ -194,10 +190,11 @@ export function ProfileForm({
       </nav>
 
       <div className="space-y-6">
-        {status === "APPROVED" ? (
+        {status === "LIVE" ? (
           <p className="flex gap-3 rounded-2xl border border-gold/50 bg-gold/10 p-4 text-sm">
             <InfoIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-            Your profile is live. If you save changes, our team reviews them again before they appear in search.
+            Your profile is live, so changes you save appear straight away. Please keep phone numbers, email addresses and
+            links out of your profile text: members see contact details only through our contact feature.
           </p>
         ) : null}
 
@@ -261,8 +258,8 @@ export function ProfileForm({
         <section id="about" aria-labelledby="about-title" className="scroll-mt-24 rounded-2xl border bg-card p-6 sm:p-8">
           <h2 id="about-title" className="text-2xl font-semibold">About me</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            A few warm lines about yourself, your family and what you value. At least {ABOUT_ME_MIN} characters. Please do not
-            include phone numbers or email addresses.
+            A few warm lines about yourself, your family and what you value. At least {ABOUT_ME_MIN} characters. Phone numbers,
+            email addresses and links are not allowed here.
           </p>
           <textarea
             {...aria("aboutMe")}
@@ -376,11 +373,11 @@ export function ProfileForm({
         {/* Sticky action bar; sits above the phone tab bar. */}
         <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card/95 p-4 shadow-[0_-12px_40px_-24px_rgba(42,26,20,0.5)] backdrop-blur md:bottom-4">
           <p className="text-sm text-muted-foreground">
-            {dirty ? "You have unsaved changes." : canSubmit ? "Everything is filled in. Send it for review." : "All changes saved."}
+            {dirty ? "You have unsaved changes." : canPublish ? "Everything is filled in. Publish it to go live." : "All changes saved."}
           </p>
           <div className="flex flex-wrap gap-2">
-            {canSubmit ? <SubmitReviewButton variant="gold" /> : null}
-            <Button type="submit" disabled={saving} variant={canSubmit ? "outline" : "default"} className="h-11 rounded-full px-6">
+            {canPublish ? <PublishButton variant="gold" /> : null}
+            <Button type="submit" disabled={saving} variant={canPublish ? "outline" : "default"} className="h-11 rounded-full px-6">
               <SaveIcon className="size-4" aria-hidden="true" />
               {saving ? "Saving…" : "Save profile"}
             </Button>

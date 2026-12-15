@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contactInfoMessage, findContactInfo } from "@/lib/contact-filter";
 
 /** Profile fields a member can edit (web form, API and, later, the mobile app). */
 
@@ -124,6 +125,13 @@ const list = z.preprocess(
   z.array(z.string().max(80)),
 );
 
+/** Free-text fields checked for phone numbers, emails and links (contact details are shared only through the site). */
+const FREE_TEXT_FIELDS = [
+  "firstName", "lastName", "caste", "subCaste", "gothra", "city", "country", "highestEducation", "educationField",
+  "occupation", "employer", "fatherOccupation", "motherOccupation", "placeOfBirth", "aboutMe",
+] as const;
+const PARTNER_TEXT_FIELDS = ["notes", "castes", "educations", "locations"] as const;
+
 export const profileUpdateSchema = z
   .object({
     firstName: z.string().trim().min(1, "Enter a first name").max(60),
@@ -191,6 +199,13 @@ export const profileUpdateSchema = z
     }),
   })
   .superRefine((v, ctx) => {
+    const noContactInfo = (value: string | readonly string[] | null, path: Array<string | number>) => {
+      const kinds = findContactInfo(Array.isArray(value) ? value.join(", ") : (value as string | null));
+      if (kinds.length) ctx.addIssue({ code: "custom", path, message: contactInfoMessage(kinds) });
+    };
+    for (const f of FREE_TEXT_FIELDS) noContactInfo(v[f], [f]);
+    for (const f of PARTNER_TEXT_FIELDS) noContactInfo(v.partner[f], ["partner", f]);
+
     const pairs: Array<[number | null, number | null, string]> = [
       [v.brothersMarried, v.brothers, "brothersMarried"],
       [v.sistersMarried, v.sisters, "sistersMarried"],
@@ -212,5 +227,5 @@ export const profileUpdateSchema = z
 export type ProfileUpdateInput = z.input<typeof profileUpdateSchema>;
 export type ProfileUpdate = z.output<typeof profileUpdateSchema>;
 
-/** Minimum "about me" length before a profile can be submitted for review. */
+/** Minimum "about me" length before a profile can be published. */
 export const ABOUT_ME_MIN = 50;

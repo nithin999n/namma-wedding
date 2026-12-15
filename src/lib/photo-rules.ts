@@ -28,8 +28,8 @@ export const photoUrl = (id: string, size: PhotoSize) => `/api/v1/photos/${id}/$
 
 /**
  * What another member's photo slot shows:
- * - PHOTO: an approved photo they are allowed to see
- * - PAID_ONLY: approved photos exist but are for paid members (a blurred placeholder, no photo id is sent)
- * - NONE: no approved photo yet
+ * - PHOTO: a live photo they are allowed to see
+ * - PAID_ONLY: live photos exist but are for paid members (a blurred placeholder, no photo id is sent)
+ * - NONE: no live photo
  */
 export type PhotoRef = { kind: "PHOTO"; id: string } | { kind: "PAID_ONLY" } | { kind: "NONE" };
