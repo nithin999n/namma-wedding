@@ -24,16 +24,16 @@ export default function PrivacyPolicyPage() {
 
       <h2>1. Information we collect</h2>
       <ul>
-        <li><strong>Account details:</strong> name, email address, password (stored only in encrypted, hashed form), gender, date of birth and who the profile is created for.</li>
+        <li><strong>Account details:</strong> name, email address, mobile number, password (stored only in encrypted, hashed form), gender, date of birth and who the profile is created for.</li>
         <li><strong>Profile details you choose to share:</strong> height, marital status, mother tongue, religion, caste or community, gothra, location, education, occupation, income range, family details, lifestyle, horoscope details, a description about yourself, partner preferences and photos.</li>
-        <li><strong>Contact details:</strong> your email address and, if you add it, your phone number.</li>
+        <li><strong>Contact details:</strong> your email address and mobile number. One mobile number can be used for only one account. We may verify it with a one-time code sent by SMS.</li>
         <li><strong>Payment information:</strong> the plan purchased, amount, date and transaction reference. Card, UPI and bank details are collected directly by our payment gateway partner. We never see or store them.</li>
         <li><strong>Technical information:</strong> IP address, device and browser type and login times, used for security and to prevent misuse.</li>
       </ul>
 
       <h2>2. How we use your information</h2>
       <ul>
-        <li>To create and manage your account and verify your email address.</li>
+        <li>To create and manage your account and verify your email address (and, once SMS verification is switched on, your mobile number).</li>
         <li>To show your profile to other members and recommend suitable matches for marriage.</li>
         <li>To monitor profiles and photos, act on reports from members, and detect fake profiles, fraud and abuse.</li>
         <li>To process membership payments and send receipts.</li>
@@ -44,16 +44,25 @@ export default function PrivacyPolicyPage() {
 
       <h2>3. Who can see your profile</h2>
       <ul>
-        <li><strong>Visitors who are not logged in</strong> cannot browse member profiles.</li>
+        <li>
+          <strong>Visitors who are not logged in</strong> see nothing about you unless you choose to show a public
+          preview. If you tick &ldquo;Show a preview of my profile to visitors&rdquo; (it is off unless you turn it on),
+          your first name, age, city, religion, occupation and profile ID can appear on our home page and our Browse
+          profiles page. Your photo appears there blurred, unless you also choose &ldquo;Show my photo clearly to
+          visitors&rdquo;; if your photos are limited to paid members, visitors only ever see them blurred. Visitors never
+          see your last name, birth date, family details, income or contact details. Individual preview pages ask search
+          engines not to index them. You can turn the preview off at any time under My profile, and it disappears from
+          our pages within minutes.
+        </li>
         <li><strong>Logged-in free members</strong> can see your photos (unless you limit them to paid members), first name, age, city, mother tongue and profile ID.</li>
         <li><strong>Logged-in paid members</strong> can see your complete profile, and your phone number and email within the contact limit of their plan.</li>
-        <li>Only published profiles appear in search; profiles our team hides or blocks do not. Your email and phone number are never shown on public pages.</li>
+        <li>Only published profiles appear in search or in the public preview; profiles our team hides or blocks do not. Your email and phone number are never shown on public pages.</li>
       </ul>
 
       <h2>4. Sharing with others</h2>
       <p>We share information only with:</p>
       <ul>
-        <li>service providers who help us run {site.name}: hosting, email delivery and payment processing, under confidentiality obligations;</li>
+        <li>service providers who help us run {site.name}: hosting, email and SMS delivery, and payment processing, under confidentiality obligations;</li>
         <li>government or law enforcement authorities, when required by law or to protect the safety of our members.</li>
       </ul>
 
@@ -75,7 +84,7 @@ export default function PrivacyPolicyPage() {
       <p>You may at any time:</p>
       <ul>
         <li>view and correct your profile information from your account;</li>
-        <li>change who can see your photos;</li>
+        <li>change who can see your photos, and turn the public preview on or off;</li>
         <li>withdraw consent and ask us to delete your account (email our support team from your registered address);</li>
         <li>ask for a summary of the personal information we hold about you;</li>
         <li>raise a complaint with our Grievance Officer (see below).</li>

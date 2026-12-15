@@ -22,6 +22,14 @@ then (PayU code, security headers, error pages, SEO, polish).
 | `PAYU_SALT` **new** | empty for now | Live salt, later. Never put it anywhere but this file. |
 | `PAYU_MODE` **new** | `live` | Only used once `PAYMENT_PROVIDER="payu"`. |
 | `ADMIN_EMAIL` | the admin login | `ADMIN_PASSWORD` should already be deleted after the first seed. |
+| `SMS_ENABLED` **new** | `false` | Until DLT approval. Mobile numbers are saved at registration, not verified. |
+| `SMS_PROVIDER` **new** | `mock` | Switch to `msg91` together with `SMS_ENABLED="true"` (the site refuses to send with `mock` in production). |
+| `MSG91_AUTH_KEY` **new** | empty for now | From the MSG91 dashboard, once the account is set up. |
+| `MSG91_TEMPLATE_ID` **new** | empty for now | The MSG91 OTP/Flow template (its text uses `##otp##`). |
+| `MSG91_SENDER_ID` **new** | empty for now | The 6-letter DLT sender ID (header). |
+| `MSG91_DLT_ENTITY_ID` **new** | empty for now | Your DLT principal entity ID. |
+| `MSG91_DLT_TEMPLATE_ID` **new** | empty for now | The DLT template ID of the OTP message. |
+| `ALLOW_MOCK_SMS` **new** | `false` (or leave out) | Testing only. Never `true` on the live site. |
 
 ## 2. Deploy the code
 
@@ -38,9 +46,11 @@ rolls back by itself if the new version does not answer.
 | Migration | What it does |
 |---|---|
 | `20261214100000_order_is_test` | Adds `Order.isTest` (marks test-gateway payments so revenue leaves them out) and marks earlier mock orders as tests. |
+| `20261215090000_live_profiles_no_preapproval` | Profiles and photos go live without pre-approval; member reports (from the previous release, if not yet deployed). |
+| `20261215120000_showcase_phone_admin_log` | Public preview settings on `Profile` (off for everyone), `User.isDemo` (set for `@example.test` accounts), `User.phoneVerifiedAt`, a unique index on `User.phone`, and the `AdminAction` log table. **If two accounts share a phone number**, the newer account's number is cleared first (the oldest keeps it); check with the query below before deploying. |
 
 Earlier migrations (`init`, `plan_badge_and_feature_flags`, `profile_consent`) should already be applied.
-All four use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as
+All six use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as
 different tables, and this was checked for every migration.
 
 ## 3. Nginx (security headers moved into the app)
@@ -90,8 +100,15 @@ Each of the four headers should appear **once**.
 | Time zone | IST | Usually UTC | The database stores UTC; pages and emails show Asia/Kolkata time. Backups run on server time. |
 | Process | `npm run dev` | One PM2 process | Keep one process (the data cache lives in memory). |
 
+Before deploying `20261215120000_showcase_phone_admin_log`, see whether any phone number is used twice
+(the migration clears it on the newer accounts, who can add a new number in My profile):
+
+```sql
+SELECT phone, COUNT(*) FROM User WHERE phone IS NOT NULL GROUP BY phone HAVING COUNT(*) > 1;
+```
+
 ## 7. Not in this release (decide before or soon after launch)
 
-- **Admin user management**: search and delete members from `/admin`. Hide / block / unblock already work from
-  the New profiles, New photos and Reported profiles lists (no pre-approval since 15 Dec 2026).
-- **Plan editing in admin**: plans are changed by the seed script for now.
+- **SMS verification**: built and switched off (`SMS_ENABLED="false"`). After DLT approval, fill in the MSG91
+  settings, set `SMS_PROVIDER="msg91"` and `SMS_ENABLED="true"`, reload PM2, and test with your own number first:
+  the MSG91 connection has not been tried against a real account yet.

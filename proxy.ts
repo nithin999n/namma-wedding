@@ -32,6 +32,20 @@ export async function proxy(req: NextRequest) {
     }
   }
 
+  // The public preview is for visitors. Logged-in members follow the member rules (search, full profile, photo
+  // privacy), so they are sent there with the same choices. Admins may look at the public pages.
+  if (matches(pathname, ["/browse"]) && session && session.role !== "ADMIN") {
+    const code = pathname.split("/")[2];
+    const url = new URL(code ? `/profile/${code}` : "/search", req.url);
+    if (!code) {
+      for (const k of ["religion", "city"]) {
+        const v = req.nextUrl.searchParams.get(k);
+        if (v) url.searchParams.set(k, v);
+      }
+    }
+    return NextResponse.redirect(url);
+  }
+
   if (matches(pathname, GUEST_ONLY)) {
     // Pages send `?session=expired` when the DB rejects a token whose signature
     // is still valid (blocked / revoked). Drop the cookie to avoid a redirect loop.
@@ -54,6 +68,7 @@ export const config = {
     "/search/:path*",
     "/profile/:path*",
     "/checkout/:path*",
+    "/browse/:path*",
     "/login",
     "/register",
     "/verify-email",

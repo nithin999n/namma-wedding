@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { Logo } from "@/components/brand/logo";
 import { apiPost, apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { intentSearchPath } from "@/lib/browse-intent";
 import { AGES, EDUCATION_SUGGESTIONS, HEIGHTS, type ProfileFormValues } from "@/lib/profile-form-values";
 import {
   ABOUT_ME_MIN,
@@ -102,6 +103,9 @@ export function ProfileSetup({
   const [dirty, setDirty] = useState(() => JSON.stringify(withDefaults(initial)) !== JSON.stringify(initial));
   const [consentTrue, setConsentTrue] = useState(false);
   const [consentShow, setConsentShow] = useState(false);
+  // Optional and off by default: a public preview for visitors, and a clear (not blurred) photo in it.
+  const [showInPreview, setShowInPreview] = useState(false);
+  const [showPhotoToVisitors, setShowPhotoToVisitors] = useState(false);
   const [done, setDone] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
@@ -210,7 +214,11 @@ export function ProfileSetup({
     }
     if (!(await save())) return;
     setSaving(true);
-    const res = await apiPost("/me/profile/publish", { consent: true });
+    const res = await apiPost("/me/profile/publish", {
+      consent: true,
+      showInPreview,
+      showPhotoToVisitors: showInPreview && showPhotoToVisitors,
+    });
     setSaving(false);
     if (!res.success) {
       toast.error(res.error.message);
@@ -616,10 +624,28 @@ export function ProfileSetup({
                     </ConsentBox>
                     <ConsentBox checked={consentShow} onChange={(c) => { setConsentShow(c); setErrors({}); }}>
                       I agree that Nammawedding may show this profile to registered members to find matches, as explained in the{" "}
-                      <Link href="/privacy" target="_blank" className="font-semibold text-primary underline underline-offset-2">Privacy Policy</Link> and{" "}
+                      <Link href="/privacy-policy" target="_blank" className="font-semibold text-primary underline underline-offset-2">Privacy Policy</Link> and{" "}
                       <Link href="/terms" target="_blank" className="font-semibold text-primary underline underline-offset-2">Terms</Link>. Phone and email are never shown publicly.
                     </ConsentBox>
                     {err("consent") ? <p id="consent-error" className="text-sm font-medium text-destructive">{err("consent")}</p> : null}
+                  </fieldset>
+                  <fieldset className="mt-4 space-y-2 rounded-2xl border bg-card p-4 sm:p-5">
+                    <legend className="px-1 text-[0.95rem] font-semibold">Public preview (optional)</legend>
+                    <ConsentBox checked={showInPreview} onChange={setShowInPreview}>
+                      Show a preview of my profile to visitors to help me find matches faster (first name, age, city,
+                      religion, occupation).
+                    </ConsentBox>
+                    {showInPreview ? (
+                      <div className="pl-8">
+                        <ConsentBox checked={showPhotoToVisitors} onChange={setShowPhotoToVisitors}>
+                          Show my photo clearly to visitors. Otherwise it stays blurred until they register.
+                        </ConsentBox>
+                      </div>
+                    ) : null}
+                    <p className="px-2 text-xs text-muted-foreground">
+                      Visitors never see your last name, birth date, family, income or contact details. You can turn
+                      this off any time in My profile.
+                    </p>
                   </fieldset>
                 </Review>
               ) : null}
@@ -807,12 +833,18 @@ function Published({ firstName }: { firstName: string }) {
           Your profile is live. Members can now find you in search and recommended matches. Add a few photos from your profile
           page to get more responses.
         </p>
-        <Link
-          href="/account"
-          className="mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-8 text-base font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          Go to my account <ArrowRightIcon className="size-5" aria-hidden="true" />
-        </Link>
+        <div className="mt-8 flex flex-col items-center gap-3">
+          {/* Starts with the religion / city the visitor chose before registering, if any. */}
+          <Link
+            href={intentSearchPath()}
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-8 text-base font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            See matches <ArrowRightIcon className="size-5" aria-hidden="true" />
+          </Link>
+          <Link href="/account" className="text-sm font-semibold text-primary hover:underline">
+            Go to my account
+          </Link>
+        </div>
       </motion.div>
     </main>
   );

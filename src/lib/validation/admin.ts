@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+const optional = <T extends z.ZodType>(schema: T) => z.preprocess(blank, schema.optional()).catch(undefined);
+const page = z.preprocess(blank, z.coerce.number().int().min(1).max(10_000)).catch(1).default(1);
+const date = optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
+
+/** /admin/users?q=&status=&page= — search by name, email, phone or profile ID. */
+export const userSearchSchema = z.object({
+  q: optional(z.string().trim().max(120)),
+  status: optional(z.enum(["PENDING_VERIFICATION", "ACTIVE", "BLOCKED", "DELETED"])),
+  page,
+});
+export type UserSearch = z.infer<typeof userSearchSchema>;
+
+/** /admin/payments filters (also the CSV export). Dates are IST calendar days, inclusive. */
+export const paymentFilterSchema = z.object({
+  from: date,
+  to: date,
+  status: optional(z.enum(["CREATED", "PAID", "FAILED", "EXPIRED"])),
+  provider: optional(z.enum(["mock", "payu", "cashfree"])),
+  /** "real" leaves out test-gateway payments; "test" shows only those. */
+  mode: optional(z.enum(["real", "test"])),
+  page,
+});
+export type PaymentFilter = z.infer<typeof paymentFilterSchema>;
+
+/** /admin/payments memberships list. */
+export const membershipFilterSchema = z.object({
+  mstatus: optional(z.enum(["running", "ended"])),
+  mpage: page,
+});
+
+export function parseQuery<S extends z.ZodType>(schema: S, params: URLSearchParams | Record<string, string | string[] | undefined>): z.infer<S> {
+  const obj: Record<string, string | undefined> = {};
+  if (params instanceof URLSearchParams) params.forEach((v, k) => (obj[k] = v));
+  else for (const [k, v] of Object.entries(params)) obj[k] = Array.isArray(v) ? v[0] : v;
+  return schema.parse(obj);
+}
+
+/** Plans editor. Prices are entered in rupees (whole rupees; no "was ₹X" strike-through prices exist). */
+export const planInputSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_]{2,40}$/, "Use 2–40 capital letters, digits or _ (e.g. GOLD_PLUS)"),
+  name: z.string().trim().min(2, "Name is required").max(60),
+  description: z.preprocess(blank, z.string().trim().max(500).nullable().default(null)),
+  priceRupees: z.coerce.number("Enter a price").int("Whole rupees only").min(1, "Price must be at least ₹1").max(500_000),
+  durationDays: z.coerce.number("Enter the duration").int().min(1).max(3650),
+  contactViewLimit: z.coerce.number("Enter the contact limit").int().min(0).max(100_000),
+  /** One feature per line on the pricing card. */
+  features: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  badge: z.preprocess(blank, z.string().trim().max(30).nullable().default(null)),
+  unlimitedForAccepted: z.boolean().default(false),
+  highlightProfile: z.boolean().default(false),
+  letMatchesContact: z.boolean().default(false),
+  privateBrowsing: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().min(0).max(1000).default(0),
+});
+export type PlanInput = z.infer<typeof planInputSchema>;

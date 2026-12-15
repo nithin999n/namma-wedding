@@ -21,16 +21,15 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 }
 
 /**
- * Hero quick search. A plain GET form (no client JS). Viewing matches needs a
- * free account, so it leads to registration with the choices kept in the URL.
+ * Hero quick search. A plain GET form (no client JS). It opens the public preview (/browse) with the choices
+ * in the URL; from there "Register free" keeps them. Logged-in members are sent to member search instead.
  * The visitor says who they are ("I am Male"); the form sends who they are looking for, so
- * Male → `lookingFor=FEMALE` and Female → `lookingFor=MALE`. Member search reads `lookingFor`.
- * TODO(dev): point `action` at /search once member search ships (Phase 4).
+ * Male → `lookingFor=FEMALE` and Female → `lookingFor=MALE`.
  */
 export function QuickSearch() {
   return (
     <form
-      action="/register"
+      action="/browse"
       method="get"
       className="rounded-2xl border border-gold/40 bg-card/95 p-5 text-card-foreground shadow-[0_30px_80px_-30px_rgba(42,26,20,0.6)] backdrop-blur sm:p-6"
     >

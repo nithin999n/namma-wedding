@@ -11,6 +11,7 @@ import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.servi
 import { Prisma } from "@/generated/prisma/client";
 import { business } from "@/lib/site";
 import { sendNotification } from "@/server/providers/email";
+import { smsEnabled } from "@/server/providers/sms";
 import { passwordChangedEmail, welcomeEmail } from "@/server/emails/notification-emails";
 
 const publicUserSelect = {
@@ -19,6 +20,8 @@ const publicUserSelect = {
   role: true,
   status: true,
   emailVerifiedAt: true,
+  phone: true,
+  phoneVerifiedAt: true,
   tokenVersion: true,
   profile: { select: { firstName: true, profileCode: true } },
 } as const;
@@ -32,6 +35,10 @@ function toPublicUser(u: UserRow): PublicUser {
     role: u.role,
     status: u.status,
     emailVerified: u.emailVerifiedAt !== null,
+    hasPhone: u.phone !== null,
+    phoneVerified: u.phoneVerifiedAt !== null,
+    // When SMS verification is on, the mobile number is verified after the email (see /account/verify-phone).
+    needsPhoneVerification: smsEnabled() && u.role === "USER" && u.phoneVerifiedAt === null,
     firstName: u.profile?.firstName ?? null,
     profileCode: u.profile?.profileCode ?? null,
   };
@@ -50,6 +57,11 @@ function isUniqueViolation(err: unknown, field: string): boolean {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
   return JSON.stringify(err.meta ?? {}).includes(field);
 }
+
+const phoneTaken = () =>
+  new AppError(ErrorCode.PHONE_TAKEN, "An account with this mobile number already exists. Please log in.", 409, {
+    fields: { phone: "This mobile number is already registered" },
+  });
 
 const invalidCredentials = () =>
   new AppError(ErrorCode.INVALID_CREDENTIALS, "Incorrect email or password.", 401);
@@ -82,6 +94,10 @@ export async function register(input: RegisterInput, ip: string): Promise<Regist
     });
   }
 
+  // One account per number (a member re-registering their own unverified email may keep or change theirs).
+  const phoneOwner = await db.user.findUnique({ where: { phone: input.phone }, select: { id: true } });
+  if (phoneOwner && phoneOwner.id !== existing?.id) throw phoneTaken();
+
   const passwordHash = await hashPassword(input.password);
   const profileData = {
     firstName: input.firstName,
@@ -96,12 +112,17 @@ export async function register(input: RegisterInput, ip: string): Promise<Regist
       [RateRules.otpSendEmail, input.email],
       [RateRules.otpSendIp, ip],
     ]);
-    const userId = await createUserWithProfile(input.email, passwordHash, profileData);
+    const userId = await createUserWithProfile(input.email, input.phone, passwordHash, profileData);
     await issueOtp({ userId, email: input.email, name: input.firstName, purpose: "EMAIL_VERIFICATION" });
     return { email: input.email, message: "We have sent a 6-digit code to your email." };
   }
 
-  await db.user.update({ where: { id: existing.id }, data: { passwordHash, profile: { update: profileData } } });
+  try {
+    await db.user.update({ where: { id: existing.id }, data: { passwordHash, phone: input.phone, profile: { update: profileData } } });
+  } catch (err) {
+    if (isUniqueViolation(err, "phone")) throw phoneTaken();
+    throw err;
+  }
 
   const lastCodeAgo = "We sent a code to this email a moment ago. Enter it below, or tap “Resend code” in a minute.";
   if ((await otpCooldownRemaining(existing.id, "EMAIL_VERIFICATION")) > 0) {
@@ -129,6 +150,7 @@ export async function register(input: RegisterInput, ip: string): Promise<Regist
 
 async function createUserWithProfile(
   email: string,
+  phone: string,
   passwordHash: string,
   profile: {
     firstName: string;
@@ -142,12 +164,13 @@ async function createUserWithProfile(
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
       const user = await db.user.create({
-        data: { email, passwordHash, profile: { create: { ...profile, profileCode: newProfileCode() } } },
+        data: { email, phone, passwordHash, profile: { create: { ...profile, profileCode: newProfileCode() } } },
         select: { id: true },
       });
       return user.id;
     } catch (err) {
       if (isUniqueViolation(err, "profileCode")) continue;
+      if (isUniqueViolation(err, "phone")) throw phoneTaken();
       if (isUniqueViolation(err, "email")) {
         throw new AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists. Please log in.", 409, {
           fields: { email: "This email is already registered" },

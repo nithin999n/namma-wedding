@@ -5,7 +5,8 @@ import { env } from "@/server/env";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { getEmailProvider, logEmailFailure } from "@/server/providers/email";
-import { otpEmail } from "@/server/emails/otp-email";
+import { otpEmail, type OtpEmailKind } from "@/server/emails/otp-email";
+import { getSmsProvider, logSmsFailure } from "@/server/providers/sms";
 import type { OtpPurpose } from "@/generated/prisma/enums";
 
 export const OTP_TTL_MINUTES = 10;
@@ -39,6 +40,29 @@ export async function otpCooldownRemaining(userId: string, purpose: OtpPurpose):
   return Math.max(0, Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsed));
 }
 
+/** Throws OTP_COOLDOWN if the last code for this purpose was sent less than 60 seconds ago. */
+async function assertNoCooldown(userId: string, purpose: OtpPurpose): Promise<void> {
+  const wait = await otpCooldownRemaining(userId, purpose);
+  if (wait > 0) {
+    throw new AppError(ErrorCode.OTP_COOLDOWN, `Please wait ${wait} seconds before requesting a new code.`, 429, { retryAfter: wait });
+  }
+}
+
+/** A fresh 6-digit code (older unused codes for the same purpose stop working). Only its hash is stored. */
+async function createCode(userId: string, purpose: OtpPurpose): Promise<{ code: string; id: string }> {
+  await assertNoCooldown(userId, purpose);
+  const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+  const now = new Date();
+  const [, created] = await db.$transaction([
+    db.otp.updateMany({ where: { userId, purpose, consumedAt: null }, data: { consumedAt: now } }),
+    db.otp.create({
+      data: { userId, purpose, codeHash: hashCode(code), expiresAt: new Date(now.getTime() + OTP_TTL_MINUTES * 60_000) },
+      select: { id: true },
+    }),
+  ]);
+  return { code, id: created.id };
+}
+
 /**
  * Creates a fresh 6-digit code (invalidating older ones for the same purpose)
  * and emails it. Throws OTP_COOLDOWN if the last one was sent < 60s ago.
@@ -47,37 +71,9 @@ export async function issueOtp(params: {
   userId: string;
   email: string;
   name: string;
-  purpose: OtpPurpose;
+  purpose: OtpEmailKind;
 }): Promise<void> {
-  const wait = await otpCooldownRemaining(params.userId, params.purpose);
-  if (wait > 0) {
-    throw new AppError(
-      ErrorCode.OTP_COOLDOWN,
-      `Please wait ${wait} seconds before requesting a new code.`,
-      429,
-      { retryAfter: wait },
-    );
-  }
-
-  const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
-  const now = new Date();
-
-  const [, created] = await db.$transaction([
-    db.otp.updateMany({
-      where: { userId: params.userId, purpose: params.purpose, consumedAt: null },
-      data: { consumedAt: now },
-    }),
-    db.otp.create({
-      data: {
-        userId: params.userId,
-        purpose: params.purpose,
-        codeHash: hashCode(code),
-        expiresAt: new Date(now.getTime() + OTP_TTL_MINUTES * 60_000),
-      },
-      select: { id: true },
-    }),
-  ]);
-
+  const { code, id } = await createCode(params.userId, params.purpose);
   const message = otpEmail({
     to: params.email,
     name: params.name,
@@ -90,12 +86,24 @@ export async function issueOtp(params: {
   } catch (err) {
     logEmailFailure(message.subject, err);
     // The code never reached the member: remove it so the resend cooldown does not block a retry.
-    await db.otp.delete({ where: { id: created.id } }).catch(() => undefined);
+    await db.otp.delete({ where: { id } }).catch(() => undefined);
     throw new AppError(
       ErrorCode.EMAIL_SEND_FAILED,
       "We could not send the email right now. Please try again in a minute.",
       503,
     );
+  }
+}
+
+/** Same rules as the email code (10 minutes, 5 tries, 60 s between codes), sent by SMS to the member's number. */
+export async function issuePhoneOtp(params: { userId: string; phone: string }): Promise<void> {
+  const { code, id } = await createCode(params.userId, "PHONE_VERIFICATION");
+  try {
+    await getSmsProvider().sendOtp(params.phone, code);
+  } catch (err) {
+    logSmsFailure(err);
+    await db.otp.delete({ where: { id } }).catch(() => undefined);
+    throw new AppError(ErrorCode.SMS_SEND_FAILED, "We could not send the SMS right now. Please try again in a minute.", 503);
   }
 }
 

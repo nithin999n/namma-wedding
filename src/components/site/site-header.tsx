@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -11,6 +11,7 @@ import { siteFlags } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const NAV = [
+  { href: "/browse", label: "Browse profiles" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#why-us", label: "Why us" },
   { href: "/plans", label: "Plans" },
@@ -23,7 +24,19 @@ const NAV = [
  * and turns ivory once the visitor scrolls; elsewhere it is always ivory.
  */
 export function SiteHeader() {
-  const pathname = usePathname();
+  // Pages with dynamic URLs (e.g. /browse/NW123456) render the plain ivory header until the path is known.
+  return (
+    <Suspense fallback={<HeaderView pathname={null} />}>
+      <LiveHeader />
+    </Suspense>
+  );
+}
+
+function LiveHeader() {
+  return <HeaderView pathname={usePathname()} />;
+}
+
+function HeaderView({ pathname }: { pathname: string | null }) {
   const overlay = pathname === "/";
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);

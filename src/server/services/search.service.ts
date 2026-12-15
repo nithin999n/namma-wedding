@@ -105,7 +105,7 @@ function dobRange(ageMin: number | null | undefined, ageMax: number | null | und
 const NAMED_RELIGIONS = RELIGIONS.filter((r) => r !== "Other");
 
 /** "Other" also covers older answers such as "Jain", which the site now shows as Other. */
-function religionWhere(religions: readonly string[]): Prisma.ProfileWhereInput | undefined {
+export function religionWhere(religions: readonly string[]): Prisma.ProfileWhereInput | undefined {
   if (!religions.length) return undefined;
   const named = religions.filter((r) => r !== "Other");
   const or: Prisma.ProfileWhereInput[] = [];

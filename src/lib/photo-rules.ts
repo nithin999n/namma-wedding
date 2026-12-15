@@ -26,6 +26,9 @@ export type PhotoSize = "lg" | "th";
 /** The only URL a photo is ever shown from: an access-checked route that serves the processed WebP. */
 export const photoUrl = (id: string, size: PhotoSize) => `/api/v1/photos/${id}/${size}`;
 
+/** A member's main photo in the public preview (no login): server-blurred unless they chose to show it clearly. */
+export const visitorPhotoUrl = (id: string) => `/api/v1/public/photos/${id}`;
+
 /**
  * What another member's photo slot shows:
  * - PHOTO: a live photo they are allowed to see

@@ -12,6 +12,7 @@ import type { CheckoutForm, PaymentResult } from "@/server/providers/payment";
 import { sendNotification } from "@/server/providers/email";
 import { membershipActivatedEmail } from "@/server/emails/notification-emails";
 import { Prisma } from "@/generated/prisma/client";
+import type { PaymentFilter } from "@/lib/validation/admin";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -431,10 +432,58 @@ const shown = <P extends { status: string; amountPaise: number }>(r: { amountPai
 
 /** Recent orders that reached the gateway (abandoned checkouts with no payment attempt are left out). */
 export async function listPaymentsForAdmin(limit = 50): Promise<AdminPaymentRow[]> {
+  return paymentRows({ payments: { some: {} } }, 0, limit);
+}
+
+/** Start of an IST calendar day ("2026-12-15") as a UTC instant. */
+function istDayStart(day: string): Date {
+  return new Date(`${day}T00:00:00+05:30`);
+}
+
+/** Orders matching the admin's filters (date = order date in IST, inclusive). Only orders that reached the gateway. */
+export function paymentWhere(f: Omit<PaymentFilter, "page">): Prisma.OrderWhereInput {
+  const created: Prisma.DateTimeFilter = {};
+  if (f.from) created.gte = istDayStart(f.from);
+  if (f.to) created.lt = new Date(istDayStart(f.to).getTime() + 24 * 60 * 60 * 1000);
+  return {
+    payments: { some: {} },
+    ...(f.from || f.to ? { createdAt: created } : {}),
+    ...(f.status ? { status: f.status } : {}),
+    ...(f.provider ? { provider: f.provider } : {}),
+    ...(f.mode ? { isTest: f.mode === "test" } : {}),
+  };
+}
+
+export const ADMIN_PAYMENTS_PAGE_SIZE = 50;
+
+export async function searchPaymentsForAdmin(f: PaymentFilter): Promise<{
+  items: AdminPaymentRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+  /** Money actually received for the filtered orders (test payments never count). */
+  receivedPaise: number;
+}> {
+  const where = paymentWhere(f);
+  const [total, items, received] = await Promise.all([
+    db.order.count({ where }),
+    paymentRows(where, (f.page - 1) * ADMIN_PAYMENTS_PAGE_SIZE, ADMIN_PAYMENTS_PAGE_SIZE),
+    db.payment.aggregate({ where: { status: "SUCCESS", order: { AND: [where, { isTest: false }] } }, _sum: { amountPaise: true } }),
+  ]);
+  return { items, total, page: f.page, pageCount: Math.max(1, Math.ceil(total / ADMIN_PAYMENTS_PAGE_SIZE)), receivedPaise: received._sum.amountPaise ?? 0 };
+}
+
+/** Every filtered order (capped), for the CSV export. */
+export async function exportPaymentsForAdmin(f: Omit<PaymentFilter, "page">, cap = 20_000): Promise<AdminPaymentRow[]> {
+  return paymentRows(paymentWhere(f), 0, cap);
+}
+
+async function paymentRows(where: Prisma.OrderWhereInput, skip: number, take: number): Promise<AdminPaymentRow[]> {
   const rows = await db.order.findMany({
-    where: { payments: { some: {} } },
-    orderBy: { createdAt: "desc" },
-    take: limit,
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    skip,
+    take,
     select: {
       id: true,
       createdAt: true,
@@ -479,16 +528,50 @@ export interface AdminMembershipRow {
   endsAt: Date;
   contactViewsUsed: number;
   contactViewLimit: number;
+  status: string;
 }
 
 /** Memberships that are running now or start later (renewals), soonest to end first. */
 export async function listActiveMembershipsForAdmin(limit = 100, now = new Date()): Promise<AdminMembershipRow[]> {
+  return membershipRows({ status: "ACTIVE", endsAt: { gt: now } }, { endsAt: "asc" }, 0, limit);
+}
+
+/** "running": active now or starting later, ending soonest first. "ended": expired or cancelled, latest first. */
+export function membershipWhere(state: "running" | "ended" | undefined, now = new Date()): Prisma.SubscriptionWhereInput {
+  if (state === "ended") return { OR: [{ status: { not: "ACTIVE" } }, { endsAt: { lte: now } }] };
+  return { status: "ACTIVE", endsAt: { gt: now } };
+}
+
+export async function searchMembershipsForAdmin(state: "running" | "ended" | undefined, page: number, size = 50): Promise<{
+  items: AdminMembershipRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+}> {
+  const where = membershipWhere(state);
+  const order: Prisma.SubscriptionOrderByWithRelationInput = state === "ended" ? { endsAt: "desc" } : { endsAt: "asc" };
+  const [total, items] = await Promise.all([db.subscription.count({ where }), membershipRows(where, order, (page - 1) * size, size)]);
+  return { items, total, page, pageCount: Math.max(1, Math.ceil(total / size)) };
+}
+
+export async function exportMembershipsForAdmin(state: "running" | "ended" | undefined, cap = 20_000): Promise<AdminMembershipRow[]> {
+  return membershipRows(membershipWhere(state), state === "ended" ? { endsAt: "desc" } : { endsAt: "asc" }, 0, cap);
+}
+
+async function membershipRows(
+  where: Prisma.SubscriptionWhereInput,
+  orderBy: Prisma.SubscriptionOrderByWithRelationInput,
+  skip: number,
+  take: number,
+): Promise<AdminMembershipRow[]> {
   const rows = await db.subscription.findMany({
-    where: { status: "ACTIVE", endsAt: { gt: now } },
-    orderBy: { endsAt: "asc" },
-    take: limit,
+    where,
+    orderBy: [orderBy, { id: "asc" }],
+    skip,
+    take,
     select: {
       id: true,
+      status: true,
       startsAt: true,
       endsAt: true,
       contactViewsUsed: true,
@@ -507,5 +590,6 @@ export async function listActiveMembershipsForAdmin(limit = 100, now = new Date(
     endsAt: r.endsAt,
     contactViewsUsed: r.contactViewsUsed,
     contactViewLimit: r.contactViewLimit,
+    status: r.status,
   }));
 }

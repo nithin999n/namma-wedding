@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidateShowcase } from "@/server/services/showcase.service";
 import type { ProfileStatus, ReportReason } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
@@ -64,6 +65,7 @@ export async function reportProfile(
       },
     });
     autoHidden = count === 1;
+    if (autoHidden) revalidateShowcase();
   }
   sendNotification(
     profileReportedEmail({

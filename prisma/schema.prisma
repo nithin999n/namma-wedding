@@ -49,6 +49,7 @@ enum ProfileCreatedFor {
 enum OtpPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
+  PHONE_VERIFICATION // SMS code; only used when SMS_ENABLED=true
 }
 
 /// No pre-approval: a profile goes LIVE as soon as the member publishes it. The team monitors
@@ -175,7 +176,10 @@ model User {
   id              String     @id @default(cuid())
   email           String     @unique @db.VarChar(191) // stored lower-cased
   passwordHash    String     @db.VarChar(100)
-  phone           String?    @db.VarChar(20) // contact detail — paid members only
+  /// "+91 98765 43210". Asked at registration, one account per number. Never public: paid members only, per plan rules.
+  phone           String?    @unique @db.VarChar(20)
+  /// Set after the SMS code is entered (only when SMS_ENABLED=true; until then numbers are saved unverified).
+  phoneVerifiedAt DateTime?
   role            Role       @default(USER)
   status          UserStatus @default(PENDING_VERIFICATION)
   emailVerifiedAt DateTime?
@@ -184,6 +188,8 @@ model User {
   tokenVersion    Int        @default(0)
   blockedReason   String?    @db.VarChar(500)
   lastLoginAt     DateTime?
+  /// Demo / test account (the seed's @example.test members). Never shown to visitors in production.
+  isDemo          Boolean    @default(false)
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
   deletedAt       DateTime?
@@ -203,9 +209,11 @@ model User {
   reportsAgainst    Report[]      @relation("ReportReported")
 
   // Admin moderation trail
-  reportsResolved   Report[]  @relation("ReportResolver")
-  profilesModerated Profile[] @relation("ProfileModerator")
-  photosRemoved     Photo[]   @relation("PhotoRemover")
+  reportsResolved   Report[]      @relation("ReportResolver")
+  profilesModerated Profile[]     @relation("ProfileModerator")
+  photosRemoved     Photo[]       @relation("PhotoRemover")
+  adminActions      AdminAction[] @relation("AdminActor")
+  adminActionsOn    AdminAction[] @relation("AdminTarget")
 
   @@index([status, createdAt])
   @@index([role])
@@ -302,6 +310,13 @@ model Profile {
 
   photoVisibility PhotoVisibility @default(ALL_MEMBERS)
 
+  /// Opt-in (off by default): a preview (first name, age, city, religion, occupation, profile ID) on the
+  /// public /browse page and home page for visitors who are not logged in. The member can turn it off any time.
+  showInPreview       Boolean   @default(false)
+  previewConsentAt    DateTime? // when they last turned it on
+  /// Opt-in: visitors see the main photo clearly. Otherwise (and always for "paid members only" photos) it is blurred.
+  showPhotoToVisitors Boolean   @default(false)
+
   // DRAFT → LIVE when the member publishes; an admin (or enough reports) can move it to HIDDEN / BLOCKED.
   status        ProfileStatus @default(DRAFT)
   wizardStep    Int           @default(0) @db.TinyInt // last completed wizard step
@@ -326,6 +341,7 @@ model Profile {
   // Search: the hot path is "live + opposite gender + age range"
   @@index([status, gender, dateOfBirth])
   @@index([status, publishedAt]) // admin "new profiles" list
+  @@index([showInPreview, status, gender, publishedAt]) // public preview (/browse, home page)
   @@index([heightCm])
   @@index([maritalStatus])
   @@index([motherTongue])
@@ -577,4 +593,29 @@ model Report {
   @@index([reportedId, status]) // "how many members reported this profile?" (auto-hide)
   @@index([reporterId])
   @@index([resolvedById])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Admin
+// ─────────────────────────────────────────────────────────────
+
+/// Who did what, when: every admin action (hide, block, delete, photo removal, plan edits, ...).
+model AdminAction {
+  id           String   @id @default(cuid())
+  adminId      String
+  /// e.g. PROFILE_HIDE, USER_DELETE, PLAN_UPDATE (see src/server/services/admin-log.service.ts)
+  action       String   @db.VarChar(40)
+  targetUserId String?
+  /// What was acted on, for actions without a member (a plan) or with more detail (a photo id, a plan code).
+  targetLabel  String?  @db.VarChar(120)
+  /// One readable line, e.g. "Reason: blurry photo" or "Price ₹2,999 → ₹3,499".
+  detail       String?  @db.VarChar(1000)
+  createdAt    DateTime @default(now())
+
+  admin      User  @relation("AdminActor", fields: [adminId], references: [id], onDelete: Restrict)
+  targetUser User? @relation("AdminTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@index([targetUserId, createdAt])
 }

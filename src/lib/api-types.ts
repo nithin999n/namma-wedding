@@ -6,6 +6,12 @@ export const ErrorCode = {
   NOT_FOUND: "NOT_FOUND",
   CONFLICT: "CONFLICT",
   EMAIL_TAKEN: "EMAIL_TAKEN",
+  /** Another account already uses this mobile number. */
+  PHONE_TAKEN: "PHONE_TAKEN",
+  /** SMS verification is on and this account's mobile number is not verified yet. */
+  PHONE_NOT_VERIFIED: "PHONE_NOT_VERIFIED",
+  /** The SMS (e.g. an OTP) could not be sent; safe to retry. */
+  SMS_SEND_FAILED: "SMS_SEND_FAILED",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
   ACCOUNT_BLOCKED: "ACCOUNT_BLOCKED",
@@ -48,6 +54,11 @@ export interface PublicUser {
   role: "USER" | "ADMIN";
   status: "PENDING_VERIFICATION" | "ACTIVE" | "BLOCKED" | "DELETED";
   emailVerified: boolean;
+  /** A mobile number is on the account (asked at registration; older accounts may have none). */
+  hasPhone: boolean;
+  phoneVerified: boolean;
+  /** SMS verification is switched on and this member still has to verify their number. */
+  needsPhoneVerification: boolean;
   firstName: string | null;
   profileCode: string | null;
 }

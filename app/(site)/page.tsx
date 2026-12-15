@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Hero } from "@/components/landing/hero";
+import { RecentlyJoined } from "@/components/landing/recently-joined";
 import { HowItWorks } from "@/components/landing/how-it-works";
 import { WhyUs } from "@/components/landing/why-us";
 import { Stories } from "@/components/landing/stories";
@@ -65,6 +66,10 @@ export default function HomePage() {
         }}
       />
       <Hero />
+      {/* Nothing is shown while loading (no layout shift): the section appears only if members opted in. */}
+      <Suspense fallback={null}>
+        <RecentlyJoined />
+      </Suspense>
       <HowItWorks />
       <WhyUs />
       {siteFlags.showSuccessStories ? <Stories /> : null}

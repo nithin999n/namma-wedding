@@ -11,6 +11,8 @@ import { business } from "@/lib/site";
 import { sendNotification } from "@/server/providers/email";
 import { profileLiveEmail } from "@/server/emails/notification-emails";
 import { getActiveSubscription } from "@/server/services/membership.service";
+import { revalidateShowcase } from "@/server/services/showcase.service";
+import { requireVerifiedPhone } from "@/server/services/phone.service";
 
 /** The member's own profile, as shown in their account (owners see every field of their own profile). */
 export type MyProfile = NonNullable<Awaited<ReturnType<typeof loadProfile>>> & {
@@ -121,10 +123,19 @@ const missingMessage = (c: Completeness) =>
  * A live (or hidden) profile must stay complete, so a save cannot leave half a profile in search.
  */
 export async function updateMyProfile(userId: string, input: ProfileUpdate): Promise<{ status: string }> {
-  const current = await db.profile.findUnique({ where: { userId }, select: { id: true, status: true } });
+  const current = await db.profile.findUnique({
+    where: { userId },
+    select: { id: true, status: true, showInPreview: true, user: { select: { phone: true } } },
+  });
   if (!current) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
 
   const { partner, phone, ...fields } = input;
+  const phoneChanged = phone !== undefined && phone !== current.user.phone;
+  if (phoneChanged && phone && (await db.user.count({ where: { phone, id: { not: userId } } }))) {
+    throw new AppError(ErrorCode.PHONE_TAKEN, "This mobile number is already used by another account.", 409, {
+      fields: { phone: "This number is already registered" },
+    });
+  }
   if (current.status !== "DRAFT") {
     const after = profileCompleteness({ ...fields, partner });
     if (!after.ready) {
@@ -149,10 +160,12 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
     data: {
       ...fields,
       partnerPreference: { upsert: { create: partnerData, update: partnerData } },
-      ...(phone !== undefined ? { user: { update: { phone } } } : {}),
+      // A new number has to be verified again (when SMS verification is on).
+      ...(phoneChanged ? { user: { update: { phone, phoneVerifiedAt: null } } } : {}),
     },
     select: { id: true },
   });
+  if (current.showInPreview) revalidateShowcase();
   return { status: current.status };
 }
 
@@ -162,7 +175,11 @@ export async function updateMyProfile(userId: string, input: ProfileUpdate): Pro
  * is in search straight away, and the team spot-checks new profiles and acts on reports.
  * Only the team can bring back a hidden or blocked profile.
  */
-export async function publishMyProfile(userId: string, consent: boolean): Promise<void> {
+export async function publishMyProfile(
+  userId: string,
+  consent: boolean,
+  preview: { showInPreview: boolean; showPhotoToVisitors: boolean } = { showInPreview: false, showPhotoToVisitors: false },
+): Promise<void> {
   const profile = await getMyProfile(userId);
   if (!profile) throw new AppError(ErrorCode.NOT_FOUND, "You do not have a matrimony profile.", 404);
   if (profile.status === "LIVE") return;
@@ -173,6 +190,7 @@ export async function publishMyProfile(userId: string, consent: boolean): Promis
       403,
     );
   }
+  await requireVerifiedPhone(userId);
   const completeness = profileCompleteness(profile);
   if (!completeness.ready) throw new AppError(ErrorCode.VALIDATION_ERROR, missingMessage(completeness), 400);
   // Checked at registration too; repeated here because only a legal-age profile may ever go live.
@@ -192,9 +210,18 @@ export async function publishMyProfile(userId: string, consent: boolean): Promis
   const now = new Date();
   const { count } = await db.profile.updateMany({
     where: { id: profile.id, status: "DRAFT" },
-    data: { status: "LIVE", publishedAt: now, consentAt: now, hiddenReason: null },
+    data: {
+      status: "LIVE",
+      publishedAt: now,
+      consentAt: now,
+      hiddenReason: null,
+      showInPreview: preview.showInPreview,
+      showPhotoToVisitors: preview.showInPreview && preview.showPhotoToVisitors,
+      previewConsentAt: preview.showInPreview ? now : null,
+    },
   });
   if (count === 0) return;
+  if (preview.showInPreview) revalidateShowcase();
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
   sendNotification(profileLiveEmail({ to: user.email, name: profile.firstName, profileCode: profile.profileCode }));
 }

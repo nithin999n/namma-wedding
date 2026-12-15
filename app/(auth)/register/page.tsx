@@ -1,7 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthCard } from "@/components/auth/auth-card";
-import { RegisterForm } from "@/components/auth/register-form";
+import { RegisterForm, RegisterFormFromUrl } from "@/components/auth/register-form";
 
 export const metadata: Metadata = {
   title: "Register free",
@@ -23,7 +24,10 @@ export default function RegisterPage() {
         </>
       }
     >
-      <RegisterForm />
+      {/* The page stays static; the visitor's choices (?lookingFor=…) are read in the browser. */}
+      <Suspense fallback={<RegisterForm />}>
+        <RegisterFormFromUrl />
+      </Suspense>
     </AuthCard>
   );
 }

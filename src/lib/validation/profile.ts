@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contactInfoMessage, findContactInfo } from "@/lib/contact-filter";
+import { normalizeIndianMobile } from "@/lib/phone";
 
 /** Profile fields a member can edit (web form, API and, later, the mobile app). */
 
@@ -78,17 +79,7 @@ export const NAKSHATRAS = [
   "Revati",
 ] as const;
 
-/**
- * Indian mobile number: 10 digits starting with 6–9, typed with or without +91 / 0 and spaces.
- * Returns it as "+91 98765 43210", or null if it is not a valid mobile number.
- */
-export function normalizeIndianMobile(value: string): string | null {
-  let digits = value.replace(/[^\d]/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
-  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
-  if (!/^[6-9]\d{9}$/.test(digits)) return null;
-  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
-}
+export { normalizeIndianMobile } from "@/lib/phone";
 
 // ── Schema ─────────────────────────────────────────────────────────
 

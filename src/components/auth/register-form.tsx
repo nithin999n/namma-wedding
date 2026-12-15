@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -13,19 +13,36 @@ import { FormAlert } from "@/components/auth/form-alert";
 import { apiPost } from "@/lib/api-client";
 import { validate, type FieldErrors } from "@/lib/form";
 import { setPendingEmail } from "@/lib/pending-email";
+import { saveBrowseIntent } from "@/lib/browse-intent";
 import { cn } from "@/lib/utils";
 import { PROFILE_CREATED_FOR, PROFILE_CREATED_FOR_LABELS, registerSchema } from "@/lib/validation/auth";
 
 type Gender = "MALE" | "FEMALE";
 
-export function RegisterForm() {
+/** Choices a visitor made on the home page search or /browse (?lookingFor=FEMALE&religion=&city=). */
+export interface RegisterPrefill {
+  lookingFor?: string | null;
+  religion?: string | null;
+  city?: string | null;
+}
+
+/** Reads the visitor's choices from the URL. Rendered inside Suspense (the plain form is the fallback). */
+export function RegisterFormFromUrl() {
+  const q = useSearchParams();
+  return <RegisterForm prefill={{ lookingFor: q.get("lookingFor"), religion: q.get("religion"), city: q.get("city") }} />;
+}
+
+export function RegisterForm({ prefill }: { prefill?: RegisterPrefill }) {
   const router = useRouter();
+  // Looking for a bride → the profile being created is a groom's, and vice versa.
+  const prefilledGender: Gender | "" = prefill?.lookingFor === "FEMALE" ? "MALE" : prefill?.lookingFor === "MALE" ? "FEMALE" : "";
   const [values, setValues] = useState({
     firstName: "",
     lastName: "",
     email: "",
+    phone: "",
     password: "",
-    gender: "" as Gender | "",
+    gender: prefilledGender,
     dateOfBirth: "",
     profileCreatedFor: "SELF",
   });
@@ -55,6 +72,7 @@ export function RegisterForm() {
       return;
     }
     setPendingEmail(res.data.email);
+    saveBrowseIntent({ religion: prefill?.religion ?? undefined, city: prefill?.city ?? undefined });
     toast.success(res.data.message);
     router.push("/verify-email");
   }
@@ -158,6 +176,28 @@ export function RegisterForm() {
           value={values.email}
           onChange={(e) => set("email")(e.target.value)}
         />
+      </FormField>
+
+      <FormField
+        id="phone"
+        label="Mobile number"
+        error={errors.phone}
+        hint="Never shown publicly. Only paid members you choose to connect with can see it."
+      >
+        <div className="flex">
+          <span className="flex h-11 items-center rounded-l-lg border border-r-0 bg-muted px-3 text-sm text-muted-foreground">+91</span>
+          <Input
+            {...fieldAria("phone", errors.phone, true)}
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel-national"
+            maxLength={14}
+            placeholder="98765 43210"
+            className="h-11 rounded-l-none"
+            value={values.phone}
+            onChange={(e) => set("phone")(e.target.value)}
+          />
+        </div>
       </FormField>
 
       <FormField

@@ -38,6 +38,9 @@ export const RateRules = {
   /** Photo uploads per member (keyed on their email, so /admin can clear it). Generous: 6 photos, plus retries. */
   photoUploadEmail: { name: "photo-upload:email", subject: "email", limit: 40, windowSeconds: 60 * 60, message: "You have uploaded many photos in a short time." },
   /** Profile reports per member. Each profile can be reported once anyway; this stops report spam. */
+  /** SMS codes for the mobile number (keyed by the account's email, so /admin can clear it). Same limits as email codes. */
+  phoneOtpSend: { name: "phone-otp-send:email", subject: "email", limit: 5, windowSeconds: 15 * 60, message: SEND_MESSAGE },
+  phoneOtpVerify: { name: "phone-otp-verify:email", subject: "email", limit: 30, windowSeconds: 15 * 60, message: VERIFY_MESSAGE },
   reportEmail: { name: "report:email", subject: "email", limit: 10, windowSeconds: 24 * 60 * 60, message: "You have sent several reports today." },
 } satisfies Record<string, RateRule>;
 

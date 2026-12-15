@@ -1,4 +1,5 @@
 import "server-only";
+import { requireVerifiedPhone } from "@/server/services/phone.service";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
@@ -17,6 +18,7 @@ export type InterestDecision = "ACCEPT" | "DECLINE";
 export async function sendInterest(userId: string, profileCode: string, message: string | null): Promise<{ id: string }> {
   const viewer = await getViewer(userId);
   await requireActiveSubscription(userId, "send interests");
+  await requireVerifiedPhone(userId);
   if (viewer.profileStatus !== "LIVE") {
     throw new AppError(
       ErrorCode.FORBIDDEN,

@@ -15,6 +15,7 @@ import { getMemberOverview, type MyProfile } from "@/server/services/profile.ser
 import { listMyPhotos } from "@/server/services/photo.service";
 import { PhotoManager } from "@/components/account/photo-manager";
 import { OwnPhoto } from "@/components/account/own-photo";
+import { PreviewSettings } from "@/components/account/preview-settings";
 
 export const metadata: Metadata = { title: "My profile" };
 
@@ -174,6 +175,12 @@ async function ProfileView() {
       ) : null}
 
       <PhotoManager initial={photos} />
+
+      <PreviewSettings
+        initial={{ showInPreview: p.showInPreview, showPhotoToVisitors: p.showPhotoToVisitors }}
+        profileLive={p.status === "LIVE"}
+        photosPaidOnly={p.photoVisibility === "PAID_MEMBERS"}
+      />
 
       <section aria-labelledby="about-title" className="rounded-2xl border bg-card p-6 sm:p-8">
         <h2 id="about-title" className="text-2xl font-semibold">About me</h2>

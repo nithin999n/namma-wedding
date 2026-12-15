@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mobileSchema } from "@/lib/phone";
 
 /** Shared by the web forms and the API (and later the mobile app). */
 
@@ -68,6 +69,8 @@ export const registerSchema = z
     firstName: nameSchema("First name"),
     lastName: nameSchema("Last name"),
     email: emailSchema,
+    /** +91 mobile, one account per number. Never shown publicly; paid members only, per plan rules. */
+    phone: mobileSchema,
     password: passwordSchema,
     gender: z.enum(GENDERS, "Select a gender"),
     dateOfBirth: dobSchema,

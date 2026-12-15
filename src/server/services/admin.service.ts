@@ -4,7 +4,9 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { sendNotification } from "@/server/providers/email";
-import { accountBlockedEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
+import { accountBlockedEmail, memberWarningEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
+import { adminLogCreate, type AdminActionType } from "@/server/services/admin-log.service";
+import { revalidateShowcase } from "@/server/services/showcase.service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How far back the admin's "new profiles" list goes. */
@@ -12,6 +14,8 @@ export const NEW_PROFILE_DAYS = 7;
 
 export interface DashboardStats {
   totalMembers: number;
+  /** Members (active accounts) who logged in during the last 30 days. */
+  activeMembers30d: number;
   newSignups7d: number;
   newProfiles7d: number;
   newPhotos7d: number;
@@ -26,20 +30,24 @@ export async function getDashboardStats(now = new Date()): Promise<DashboardStat
   const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
   const members = { role: "USER" as const, status: { not: "DELETED" as const } };
 
-  const [totalMembers, newSignups7d, newProfiles7d, newPhotos7d, hiddenProfiles, openReports, paid, revenue] = await Promise.all([
+  const monthAgo = new Date(now.getTime() - 30 * DAY_MS);
+  const [totalMembers, activeMembers30d, newSignups7d, newProfiles7d, newPhotos7d, hiddenProfiles, openReports, paid, revenue] = await Promise.all([
     db.user.count({ where: members }),
+    db.user.count({ where: { role: "USER", status: "ACTIVE", lastLoginAt: { gte: monthAgo } } }),
     db.user.count({ where: { ...members, createdAt: { gte: weekAgo } } }),
     db.profile.count({ where: { publishedAt: { gte: weekAgo }, status: { not: "DRAFT" } } }),
     db.photo.count({ where: { status: "LIVE", createdAt: { gte: weekAgo } } }),
     db.profile.count({ where: { status: "HIDDEN" } }),
     db.report.count({ where: { status: "OPEN" } }),
-    db.subscription.groupBy({ by: ["userId"], where: { status: "ACTIVE", endsAt: { gt: now } } }),
+    // Paid right now (a renewal that starts later is not counted twice, nor before it starts).
+    db.subscription.groupBy({ by: ["userId"], where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gt: now }, user: { role: "USER" } } }),
     // Real money only: payments made through a test gateway (mock, PayU test mode) are left out.
     db.payment.aggregate({ where: { status: "SUCCESS", order: { isTest: false } }, _sum: { amountPaise: true } }),
   ]);
 
   return {
     totalMembers,
+    activeMembers30d,
     newSignups7d,
     newProfiles7d,
     newPhotos7d,
@@ -50,10 +58,27 @@ export async function getDashboardStats(now = new Date()): Promise<DashboardStat
   };
 }
 
+/** "2026-12-15" for a moment, in India time (the dashboard counts IST days). */
+const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/** New member accounts per IST day for the last `days` days (oldest first, today last; days with none are 0). */
+export async function signupsPerDay(days = 30, now = new Date()): Promise<Array<{ day: string; count: number }>> {
+  const todayIst = istDay(now);
+  const start = new Date(new Date(`${todayIst}T00:00:00+05:30`).getTime() - (days - 1) * DAY_MS);
+  const rows = await db.user.findMany({ where: { role: "USER", createdAt: { gte: start } }, select: { createdAt: true } });
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(istDay(r.createdAt), (counts.get(istDay(r.createdAt)) ?? 0) + 1);
+  return Array.from({ length: days }, (_, i) => {
+    const day = istDay(new Date(start.getTime() + i * DAY_MS + 12 * 60 * 60 * 1000));
+    return { day, count: counts.get(day) ?? 0 };
+  });
+}
+
 // ─── New profiles (spot-check) ──────────────────────────────
 
 export interface AdminProfile {
   id: string;
+  userId: string;
   profileCode: string;
   fullName: string;
   gender: "MALE" | "FEMALE";
@@ -81,7 +106,7 @@ export const adminPhotoSelect = {
 } satisfies Prisma.ProfileSelect;
 
 export const adminProfileSelect = {
-  id: true, profileCode: true, firstName: true, lastName: true, gender: true, dateOfBirth: true, city: true,
+  id: true, userId: true, profileCode: true, firstName: true, lastName: true, gender: true, dateOfBirth: true, city: true,
   state: true, motherTongue: true, religion: true, occupation: true, highestEducation: true, aboutMe: true,
   status: true, hiddenReason: true, publishedAt: true, profileCreatedFor: true, user: { select: { email: true } },
   ...adminPhotoSelect,
@@ -97,6 +122,7 @@ function ageOn(dob: Date, now: Date): number {
 export function toAdminProfile(r: Prisma.ProfileGetPayload<{ select: typeof adminProfileSelect }>, now = new Date()): AdminProfile {
   return {
     id: r.id,
+    userId: r.userId,
     profileCode: r.profileCode,
     fullName: `${r.firstName} ${r.lastName}`.trim(),
     gender: r.gender,
@@ -132,19 +158,26 @@ export async function listNewProfiles(limit = 50, now = new Date()): Promise<Adm
   return rows.map((r) => toAdminProfile(r, now));
 }
 
-// ─── Hide / block / restore ─────────────────────────────────
+// ─── Hide / block / restore / warn / resolve ─────────────────
 
-export type ModerationAction = "HIDE" | "BLOCK" | "RESTORE";
+export type ModerationAction = "HIDE" | "BLOCK" | "RESTORE" | "WARN" | "RESOLVE";
 
 /**
- * One-click moderation of a profile:
+ * One-click moderation of a profile (every action is written to the admin action log):
  * - HIDE: out of search and matches until restored. The member is emailed; the account still works.
  * - BLOCK: hidden, and the account is blocked and signed out everywhere.
  * - RESTORE: back to how it was (live if it was ever published) and the account unblocked. On a live
  *   profile it just dismisses the open reports ("keep live").
- * Open reports on the profile are closed: resolved by hide/block, dismissed by restore.
+ * - WARN: the member is emailed a warning (with an optional note); the profile stays as it is; reports resolved.
+ * - RESOLVE: the open reports are marked resolved without changing the profile.
+ * Open reports on the profile are closed: resolved by hide / block / warn / resolve, dismissed by restore.
  */
-export async function moderateProfile(params: { adminId: string; profileId: string; action: ModerationAction }): Promise<{ status: ProfileStatus }> {
+export async function moderateProfile(params: {
+  adminId: string;
+  profileId: string;
+  action: ModerationAction;
+  note?: string | null;
+}): Promise<{ status: ProfileStatus }> {
   const profile = await db.profile.findUnique({
     where: { id: params.profileId },
     select: {
@@ -156,12 +189,15 @@ export async function moderateProfile(params: { adminId: string; profileId: stri
   if (profile.user.role === "ADMIN") throw new AppError(ErrorCode.FORBIDDEN, "Admin accounts cannot be moderated here.", 403);
 
   const now = new Date();
+  const note = params.note?.trim() || null;
   const recipient = { to: profile.user.email, name: profile.firstName, profileCode: profile.profileCode };
-  const closeReports = (status: "RESOLVED" | "DISMISSED", note: string) =>
+  const closeReports = (status: "RESOLVED" | "DISMISSED", text: string) =>
     db.report.updateMany({
       where: { reportedId: profile.userId, status: "OPEN" },
-      data: { status, adminNote: note, resolvedById: params.adminId, resolvedAt: now },
+      data: { status, adminNote: note ? `${text}: ${note}`.slice(0, 1000) : text, resolvedById: params.adminId, resolvedAt: now },
     });
+  const log = (action: AdminActionType, detail?: string | null) =>
+    adminLogCreate({ adminId: params.adminId, action, targetUserId: profile.userId, targetLabel: profile.profileCode, detail: detail ?? note });
   const by = { moderatedAt: now, moderatedById: params.adminId };
 
   if (params.action === "HIDE") {
@@ -169,9 +205,11 @@ export async function moderateProfile(params: { adminId: string; profileId: stri
       throw new AppError(ErrorCode.CONFLICT, profile.status === "DRAFT" ? "This profile is not published, so it is not shown anyway." : "This profile is already hidden.", 409);
     }
     await db.$transaction([
-      db.profile.update({ where: { id: profile.id }, data: { status: "HIDDEN", hiddenReason: "Hidden by our team", ...by } }),
+      db.profile.update({ where: { id: profile.id }, data: { status: "HIDDEN", hiddenReason: note ? `Hidden by our team: ${note}`.slice(0, 500) : "Hidden by our team", ...by } }),
       closeReports("RESOLVED", "Profile hidden"),
+      log("PROFILE_HIDE"),
     ]);
+    revalidateShowcase();
     sendNotification(profileHiddenEmail(recipient));
     return { status: "HIDDEN" };
   }
@@ -183,17 +221,55 @@ export async function moderateProfile(params: { adminId: string; profileId: stri
       // Blocked accounts cannot log in, and every existing session stops working at once.
       db.user.update({
         where: { id: profile.userId },
-        data: { status: "BLOCKED", blockedReason: "Profile blocked by our team", tokenVersion: { increment: 1 } },
+        data: { status: "BLOCKED", blockedReason: (note ?? "Profile blocked by our team").slice(0, 500), tokenVersion: { increment: 1 } },
       }),
       closeReports("RESOLVED", "Profile and account blocked"),
+      log("PROFILE_BLOCK"),
     ]);
+    revalidateShowcase();
     sendNotification(accountBlockedEmail(recipient));
     return { status: "BLOCKED" };
   }
 
+  if (params.action === "WARN" || params.action === "RESOLVE") {
+    const warn = params.action === "WARN";
+    const closed = await db.$transaction(async (tx) => {
+      const r = await tx.report.updateMany({
+        where: { reportedId: profile.userId, status: "OPEN" },
+        data: {
+          status: "RESOLVED",
+          adminNote: (note ? `${warn ? "Member warned" : "Resolved"}: ${note}` : warn ? "Member warned" : "Resolved").slice(0, 1000),
+          resolvedById: params.adminId,
+          resolvedAt: now,
+        },
+      });
+      // A warning can be sent without reports; "mark resolved" needs something to resolve.
+      if (warn || r.count > 0) {
+        await tx.adminAction.create({
+          data: { adminId: params.adminId, action: warn ? "MEMBER_WARNED" : "REPORTS_RESOLVED", targetUserId: profile.userId, targetLabel: profile.profileCode, detail: note },
+        });
+      }
+      return r.count;
+    });
+    if (!warn && closed === 0) throw new AppError(ErrorCode.CONFLICT, "There are no open reports on this profile.", 409);
+    if (warn) sendNotification(memberWarningEmail({ ...recipient, note }));
+    return { status: profile.status };
+  }
+
   // RESTORE
   if (profile.status === "LIVE" || profile.status === "DRAFT") {
-    const { count } = await closeReports("DISMISSED", "Checked: no action needed");
+    const count = await db.$transaction(async (tx) => {
+      const r = await tx.report.updateMany({
+        where: { reportedId: profile.userId, status: "OPEN" },
+        data: { status: "DISMISSED", adminNote: "Checked: no action needed", resolvedById: params.adminId, resolvedAt: now },
+      });
+      if (r.count > 0) {
+        await tx.adminAction.create({
+          data: { adminId: params.adminId, action: "REPORTS_DISMISSED", targetUserId: profile.userId, targetLabel: profile.profileCode, detail: note },
+        });
+      }
+      return r.count;
+    });
     if (count === 0) throw new AppError(ErrorCode.CONFLICT, "This profile is not hidden or blocked.", 409);
     return { status: profile.status };
   }
@@ -204,7 +280,9 @@ export async function moderateProfile(params: { adminId: string; profileId: stri
       ? [db.user.update({ where: { id: profile.userId }, data: { status: profile.user.emailVerifiedAt ? "ACTIVE" : "PENDING_VERIFICATION", blockedReason: null } })]
       : []),
     closeReports("DISMISSED", "Profile restored"),
+    log("PROFILE_RESTORE", profile.status === "BLOCKED" ? "Profile and account unblocked" : "Profile shown again"),
   ]);
+  revalidateShowcase();
   sendNotification(profileRestoredEmail({ ...recipient, live: status === "LIVE" }));
   return { status };
 }

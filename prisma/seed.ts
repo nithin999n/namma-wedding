@@ -136,6 +136,8 @@ async function seedProfiles(count = 30) {
         status: "ACTIVE",
         emailVerifiedAt: new Date(),
         phone: `+91 90000 ${String(10000 + i).slice(-5)}`,
+        // Never shown to visitors in production (public preview), whatever the preview settings below say.
+        isDemo: true,
         profile: {
           create: {
             profileCode: `NW9${String(i + 1).padStart(5, "0")}`, // NW900001… reserved for test data
@@ -167,6 +169,10 @@ async function seedProfiles(count = 30) {
             hiddenReason: i % 6 === 5 ? "Hidden by our team (test data)" : null,
             publishedAt: new Date(),
             consentAt: new Date(),
+            // Public preview: two in three opt in; half of those show their photo clearly.
+            showInPreview: i % 3 !== 2,
+            showPhotoToVisitors: i % 3 !== 2 && i % 2 === 0,
+            previewConsentAt: i % 3 !== 2 ? new Date() : null,
             wizardStep: 8,
             partnerPreference: {
               create: {

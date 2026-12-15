@@ -137,7 +137,27 @@ test02 buys Gold again while the first plan is still running.
 
 ## 7. Admin
 
-Log in as the admin and open **/admin**.
+Log in as the admin and open **/admin**. The menu: Dashboard, Moderation, Members, Plans, Payments, Action log.
+Automated: `npm run test:e2e:showcase` (section 11) also covers the admin panel.
+
+**Dashboard:** total members, sign-ups (7 days), active members (logged in within 30 days), paid members,
+revenue (real payments only), open reports, a 30-day sign-ups chart (hover a bar; "Show as a table" under it).
+
+**Members:** search by name, email, phone (any part of the number) or profile ID, filter by status. A member's
+page shows their account, profile, photos (remove one with a reason), reports, orders and the admin actions on
+them, with **Hide / Block / Unblock / Warn**, **Reset login limits**, **Resend verification email** (only while the
+email is unverified) and **Delete account** (soft delete: the profile disappears, the email and phone number are
+freed so the person can register again, and payment records are kept).
+
+**Plans:** **Add a plan**, or open a plan to edit name, price (whole rupees, the real price — there is no "was"
+price), duration, contact views, badge, extra features (one per line), what is included, order and Active.
+Changes show on /plans at once; members who already bought a plan keep what they paid for.
+
+**Payments & memberships:** filter by date (IST), status, gateway and real/test, then **Export CSV** (opens in
+Excel). Memberships: Running / Ended, also exportable.
+
+**Action log:** every hide, block, restore, warning, resolved report, photo removal, deletion, limit reset,
+resent email and plan change, with the admin and the time.
 
 1. **Payments:** date, member, plan, amount, status (PAID / FAILED / PENDING), *Test payment* badge, order ID and payment ID.
 2. **Active memberships:** member, plan, valid from–to, and contacts used out of the limit.
@@ -237,6 +257,47 @@ Automated: with `npm run dev` running, `npm run test:e2e:moderation` checks all 
 2. **New profiles (last 7 days)**: one-click **Hide** (out of search; the member is emailed) and **Block** (asks once;
    the account is blocked and signed out; they cannot log in). **Restore** / **Unblock** undo them.
 3. A hidden member sees *"Your profile is hidden from other members"* on their account and cannot republish it.
+
+## 11. Public preview for visitors
+
+Automated: `npm run build`, then `npx next start -p 3100` (with `ALLOW_MOCK_PAYMENTS=true`), then
+`BASE_URL=http://localhost:3100 npm run test:e2e:showcase`.
+
+In development the demo members appear in the preview (two in three of them opted in). **In production, demo /
+test accounts (`isDemo`, every `@example.test` account) never appear**, so the preview starts empty and fills as
+real members opt in.
+
+1. Logged out, the home page shows **Recently joined** (brides and grooms mixed, newest first) and the menu has
+   **Browse profiles**. The hero search opens **/browse** with your choices.
+2. /browse: *I am* Male → brides only (and the other way round), *Religion*, *City*, 12 per page. Cards show only
+   first name, age, city, religion, occupation and profile ID.
+3. Photos are **blurred** unless the member ticked *Show my photo clearly to visitors* (and their photos are for
+   all members). Clicking a card → a preview with **Register free to see full profile**. The register form opens
+   with the opposite gender and, after verifying, the member's first search keeps religion and city.
+4. Preview pages are `noindex`; /browse is in the sitemap. Logged in, /browse goes to /search and a preview to the
+   full profile.
+5. Profile setup: *Public preview (optional)* is **unticked**. My profile → *Public preview* turns it on or off at any
+   time; it leaves the home page and /browse at once.
+6. Hidden, blocked or deleted members and admins never appear.
+
+## 12. Mobile number and SMS verification
+
+1. Registration needs a 10-digit Indian mobile number (+91 is shown). One account per number: a number already in
+   use gives *"This mobile number is already registered"*.
+2. With `SMS_ENABLED="false"` (now): the number is saved but not verified, nobody is asked for a code, and members
+   use the site as before. Phone numbers never appear in the preview, page source or free-member responses.
+3. With SMS on (after DLT approval; locally: `SMS_ENABLED=true SMS_PROVIDER=mock`): after verifying the email,
+   members are asked for the 6-digit code sent to their mobile (in development it prints in the server console).
+   They can change the number there. Resend after 60 seconds, 5 tries per code. Paid members cannot send interests
+   until the number is verified.
+
+Automated (SMS on, mock provider):
+
+```bash
+npm run build
+SMS_ENABLED=true SMS_PROVIDER=mock ALLOW_MOCK_SMS=true npx next start -p 3100 > sms-server.log
+BASE_URL=http://localhost:3100 SMS_LOG_FILE=sms-server.log npm run test:e2e:sms
+```
 
 ## Clean up after testing locally
 

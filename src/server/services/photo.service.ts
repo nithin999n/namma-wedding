@@ -11,6 +11,8 @@ import { photoRemovedEmail } from "@/server/emails/notification-emails";
 import { PhotoFileError, processPhoto } from "@/server/photos/image";
 import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { getActiveSubscription } from "@/server/services/membership.service";
+import { logAdminAction } from "@/server/services/admin-log.service";
+import { revalidateShowcase } from "@/server/services/showcase.service";
 import type { PhotoStatus, PhotoVisibility, ProfileStatus } from "@/generated/prisma/client";
 
 // ─── Files ───────────────────────────────────────────────────
@@ -21,7 +23,7 @@ function newStorageKey(): string {
   return `photos/${id.slice(0, 2)}/${id}`;
 }
 
-const fileKey = (storageKey: string, size: PhotoSize) => `${storageKey}.${size}.webp`;
+export const fileKey = (storageKey: string, size: PhotoSize) => `${storageKey}.${size}.webp`;
 
 async function removeFiles(storageKey: string): Promise<void> {
   const storage = getStorage();
@@ -156,6 +158,7 @@ export async function deleteMyPhoto(userId: string, photoId: string): Promise<My
     await ensureLivePrimary(tx, photo.profileId);
   });
   await removeFiles(photo.storageKey).catch((err: unknown) => console.error("[photos] could not delete files:", err));
+  revalidateShowcase();
   return listMyPhotos(userId);
 }
 
@@ -169,6 +172,7 @@ export async function setPrimaryPhoto(userId: string, photoId: string): Promise<
     db.photo.updateMany({ where: { profileId: photo.profileId, isPrimary: true }, data: { isPrimary: false } }),
     db.photo.update({ where: { id: photo.id }, data: { isPrimary: true } }),
   ]);
+  revalidateShowcase();
   return listMyPhotos(userId);
 }
 
@@ -179,6 +183,7 @@ export async function reorderMyPhotos(userId: string, ids: string[]): Promise<My
   const same = ids.length === current.length && new Set(ids).size === ids.length && current.every((p) => ids.includes(p.id));
   if (!same) throw new AppError(ErrorCode.CONFLICT, "Your photos changed in another window. Please refresh and try again.", 409);
   await db.$transaction(ids.map((id, i) => db.photo.update({ where: { id }, data: { sortOrder: i } })));
+  revalidateShowcase();
   return listMyPhotos(userId);
 }
 
@@ -186,6 +191,7 @@ export async function reorderMyPhotos(userId: string, ids: string[]): Promise<My
 export async function setPhotoVisibility(userId: string, visibility: PhotoVisibility): Promise<MyPhotos> {
   const profile = await myProfile(userId);
   await db.profile.update({ where: { id: profile.id }, data: { photoVisibility: visibility } });
+  revalidateShowcase();
   return listMyPhotos(userId);
 }
 
@@ -288,7 +294,7 @@ export async function removePhoto(params: { adminId: string; photoId: string; re
   }
   const photo = await db.photo.findUnique({
     where: { id: params.photoId },
-    select: { profileId: true, profile: { select: { firstName: true, user: { select: { email: true } } } } },
+    select: { profileId: true, profile: { select: { firstName: true, profileCode: true, userId: true, user: { select: { email: true } } } } },
   });
   if (!photo) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);
   const removed = await db.$transaction(async (tx) => {
@@ -300,5 +306,13 @@ export async function removePhoto(params: { adminId: string; photoId: string; re
     return count === 1;
   });
   if (!removed) throw new AppError(ErrorCode.CONFLICT, "This photo was already removed.", 409);
+  await logAdminAction({
+    adminId: params.adminId,
+    action: "PHOTO_REMOVE",
+    targetUserId: photo.profile.userId,
+    targetLabel: `${photo.profile.profileCode} · photo ${params.photoId}`,
+    detail: `Reason: ${reason}`,
+  });
+  revalidateShowcase();
   sendNotification(photoRemovedEmail({ to: photo.profile.user.email, name: photo.profile.firstName, reason }));
 }

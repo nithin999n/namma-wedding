@@ -31,8 +31,8 @@ export function Hero() {
           </h1>
           {/* Not animated: on phones this paragraph is the largest text, so it must paint at once (LCP). */}
           <p className="max-w-xl text-lg leading-relaxed text-primary-foreground/80">
-            A matrimony platform for Kannadiga families and everyone who shares our values. Every profile is checked by
-            our team before it goes live, and your phone number and email are never shown publicly.
+            A matrimony platform for Kannadiga families and everyone who shares our values. Our team monitors profiles and
+            acts quickly on reports, and your phone number and email are never shown publicly.
           </p>
           <div className="nw-rise flex flex-wrap items-center gap-x-6 gap-y-3 [animation-delay:220ms]">
             <Link

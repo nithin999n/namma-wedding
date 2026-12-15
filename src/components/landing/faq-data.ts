@@ -16,6 +16,10 @@ export const FAQS: Array<{ q: string; a: string }> = [
     a: "They are never shown on public pages. Only logged-in paid members can view contact details, within the contact limit of their plan. You can also choose to show your photos only to paid members.",
   },
   {
+    q: "Can visitors who are not registered see my profile?",
+    a: "Only if you choose to. You can turn on a public preview (it is off by default), which shows visitors your first name, age, city, religion, occupation and profile ID, with your photo blurred unless you allow it to be shown clearly. Visitors never see your last name, birth date, family, income or contact details, and you can turn the preview off any time in My profile.",
+  },
+  {
     q: "Is Nammawedding only for people from Karnataka?",
     a: "Our roots are in Karnataka, with Kannada as the default mother tongue and every district represented, but members from all over India and from every community are welcome.",
   },

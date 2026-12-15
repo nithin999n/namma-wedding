@@ -11,6 +11,8 @@
     "test": "tsx --test tests/*.test.ts",
     "test:e2e:photos": "tsx tests/e2e/photos.e2e.mts",
     "test:e2e:moderation": "tsx tests/e2e/moderation.e2e.mts",
+    "test:e2e:showcase": "tsx tests/e2e/showcase-admin.e2e.mts",
+    "test:e2e:sms": "tsx tests/e2e/sms.e2e.mts",
     "test:e2e:payu": "tsx tests/e2e/payu.e2e.mts",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",

@@ -83,6 +83,31 @@ export function profileHiddenEmail(r: Recipient & { profileCode: string }): Emai
   });
 }
 
+/** An admin warns a member after reports (the profile stays live). */
+export function memberWarningEmail(r: Recipient & { profileCode: string; note: string | null }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "A note from the Nammawedding team about your profile",
+    paragraphs: [
+      `Other members have reported your profile ${r.profileCode}. Your profile is still live, but please make sure it follows our Terms of Use: true details, your own recent photos, and respectful messages.`,
+      ...(r.note ? [`Our team's note: ${r.note}`] : []),
+      `If we receive more reports, your profile may be hidden or your account blocked. Questions? Reply to this email or write to ${business.supportEmail}.`,
+    ],
+  });
+}
+
+/** The member's account was deleted by our team (on request or for breaking the Terms). */
+export function accountDeletedEmail(r: Recipient): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding account has been deleted",
+    paragraphs: [
+      "Your Nammawedding account and profile have been deleted, and your profile is no longer shown to anyone. Payment records are kept as the law requires.",
+      `If this was not expected, please write to ${business.supportEmail}.`,
+    ],
+  });
+}
+
 /** An admin blocked the profile and the account. */
 export function accountBlockedEmail(r: Recipient & { profileCode: string }): EmailMessage {
   return build({
