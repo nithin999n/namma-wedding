@@ -73,6 +73,7 @@ export default function TermsPage() {
         <li>Any member with a verified email address whose account is not suspended can buy a membership, whether or not their profile is published.</li>
         <li>Your profile appears in search and recommended matches once you publish it. A membership does not change how we monitor profiles or act on reports, and a profile hidden or blocked for breaking these terms stays hidden even if you have a membership.</li>
         <li>A membership starts when the payment is confirmed and ends after the period shown. It does not renew automatically.</li>
+        <li>Memberships are online services: nothing physical is shipped. A membership is delivered to your registered account on {site.domain}, usually instantly and at the latest within 24 hours, as set out in our <Link href="/shipping-policy">Shipping &amp; Delivery Policy</Link>.</li>
         <li>Memberships are personal to the account that bought them and cannot be transferred.</li>
         <li>Payments are processed by our payment gateway partner. We may change plan prices in future; this does not affect memberships already purchased.</li>
       </ul>

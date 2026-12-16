@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ClockIcon, MailIcon, MapPinIcon, PhoneIcon, ShieldAlertIcon } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
-import { AddressLink, PhoneLink } from "@/components/site/contact-links";
-import { business, proprietorLine, udyamLine } from "@/lib/site";
+import { PhoneLink } from "@/components/site/contact-links";
+import { business, proprietorLine, telHref, udyamLine } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Contact us",
@@ -36,20 +36,30 @@ export default function ContactPage() {
       />
       <section className="mx-auto grid max-w-5xl gap-5 px-5 py-16 sm:px-8 md:grid-cols-2">
         <Item icon={MailIcon} title="Email">
-          <a href={`mailto:${business.supportEmail}`} className="font-medium text-primary hover:underline">
-            {business.supportEmail}
-          </a>
+          <p className="font-medium break-all">{business.supportEmail}</p>
           <p className="text-muted-foreground">Please write from your registered email and include your profile ID (e.g. NW123456).</p>
+          <a href={`mailto:${business.supportEmail}`} className="inline-block pt-1 font-medium text-primary hover:underline">
+            Send us an email
+          </a>
         </Item>
         <Item icon={PhoneIcon} title="Phone">
-          <PhoneLink className="font-medium text-primary hover:underline" />
-          <p className="text-muted-foreground">Tap to call. For membership and payment questions.</p>
+          <p className="font-medium">{business.phone}</p>
+          <p className="text-muted-foreground">For membership and payment questions, during support hours.</p>
+          <a href={telHref(business.phone)} className="inline-block pt-1 font-medium text-primary hover:underline">
+            Call now
+          </a>
         </Item>
-        <Item icon={MapPinIcon} title="Office">
+        <Item icon={MapPinIcon} title="Office address">
           <p className="font-medium">{business.registeredName}</p>
           <p className="text-muted-foreground">Owned and operated by {proprietorLine}</p>
           <p className="text-muted-foreground">{udyamLine}</p>
-          <AddressLink className="block pt-1 text-foreground hover:text-primary" />
+          <address className="pt-1 not-italic">
+            {business.addressLines.map((line) => (
+              <span key={line} className="block">
+                {line}
+              </span>
+            ))}
+          </address>
           <a
             href={business.mapsUrl}
             target="_blank"

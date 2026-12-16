@@ -4,7 +4,7 @@ import { MailIcon, MapPinIcon, PhoneIcon } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { KasutiPattern } from "@/components/brand/kasuti-pattern";
 import { AddressLink, PhoneLink } from "@/components/site/contact-links";
-import { business, footerLinks, proprietorLine, site, udyamLine } from "@/lib/site";
+import { business, footerLinks, ownedByLine, site, udyamLine } from "@/lib/site";
 
 function LinkColumn({ title, links }: { title: string; links: ReadonlyArray<{ href: string; label: string }> }) {
   return (
@@ -66,7 +66,7 @@ export function SiteFooter() {
 
         <div className="mt-14 flex flex-col gap-3 border-t border-white/10 pt-6 text-xs text-primary-foreground/60 sm:flex-row sm:items-center sm:justify-between">
           <p>
-            © <CopyrightYear /> {business.registeredName}, owned and operated by {proprietorLine}. All rights reserved.{" "}
+            © <CopyrightYear /> {ownedByLine}. All rights reserved.{" "}
             {site.name} is a matrimony service for people seeking marriage.
             <span className="mt-1 block">{udyamLine}</span>
           </p>

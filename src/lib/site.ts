@@ -57,6 +57,9 @@ export const gstEnabled: boolean = business.gstNumber.length > 0;
 /** "<owner>, Proprietor" — used wherever the site says who owns and operates it. */
 export const proprietorLine = `${business.ownerName}, Proprietor`;
 
+/** "Nammawedding.com, owned by <owner> (Proprietor)" — the footer ownership line (wording asked for by PayU review). */
+export const ownedByLine = `${business.registeredName}, owned by ${business.ownerName} (Proprietor)`;
+
 /** "+91 96202 33525" → "tel:+919620233525" for tap-to-call links. */
 export function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
@@ -69,7 +72,7 @@ export const site = {
   description:
     "Nammawedding is a matrimony platform rooted in Karnataka. Find a life partner among email-verified members from Kannadiga families and communities across India, with privacy built in.",
   /** Effective date shown on the legal pages. Update when the policies change. */
-  policiesUpdated: "15 December 2026",
+  policiesUpdated: "16 December 2026",
 } as const;
 
 /** "MSME (Udyam) Registered: UDYAM-KR-…" — shown in the footer and on About and Contact. */
@@ -94,6 +97,7 @@ export const footerLinks = {
     { href: "/privacy-policy", label: "Privacy policy" },
     { href: "/terms", label: "Terms of use" },
     { href: "/refund-policy", label: "Refund & cancellation" },
+    { href: "/shipping-policy", label: "Shipping & delivery" },
   ],
   account: [
     { href: "/register", label: "Register free" },

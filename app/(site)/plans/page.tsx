@@ -78,7 +78,8 @@ export default function PlansPage() {
             appears in search and matches straight away. Our team monitors profiles and acts quickly on reports.
           </p>
           <p>
-            Please read our <Link href="/refund-policy" className="font-medium text-primary underline">Refund &amp; Cancellation Policy</Link>{" "}
+            Please read our <Link href="/refund-policy" className="font-medium text-primary underline">Refund &amp; Cancellation Policy</Link>,{" "}
+            <Link href="/shipping-policy" className="font-medium text-primary underline">Shipping &amp; Delivery Policy</Link>{" "}
             and <Link href="/terms" className="font-medium text-primary underline">Terms of Use</Link> before purchasing.
             Questions? <Link href="/contact" className="font-medium text-primary underline">Contact us</Link>.
           </p>
