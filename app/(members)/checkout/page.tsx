@@ -12,6 +12,7 @@ import { formatRupees } from "@/lib/money";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { formatDuration, getActivePlans } from "@/server/services/plan.service";
 import { getActiveSubscription, getPurchaseEligibility } from "@/server/services/membership.service";
+import { previewPurchase } from "@/server/services/payment.service";
 import { isMockGateway, isTestGateway, paymentsEnabled } from "@/server/providers/payment";
 
 export const metadata: Metadata = { title: "Checkout" };
@@ -23,7 +24,11 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
   const plan = plans.find((p) => p.code === (typeof code === "string" ? code.toUpperCase() : ""));
   if (!plan) redirect("/plans");
 
-  const [eligibility, current] = await Promise.all([getPurchaseEligibility(auth), getActiveSubscription(auth.id)]);
+  const [eligibility, current, timing] = await Promise.all([
+    getPurchaseEligibility(auth),
+    getActiveSubscription(auth.id),
+    previewPurchase(auth.id, plan.code),
+  ]);
   const open = paymentsEnabled();
 
   return (
@@ -40,17 +45,28 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
             `View up to ${plan.contactViewLimit} contact numbers`,
             ...(plan.unlimitedForAccepted ? ["Unlimited contacts for members who accept your interest"] : []),
             "Full profiles, family and horoscope details",
-            "Send unlimited interests",
+            "Send unlimited interests and start conversations",
+            "See who viewed your profile",
+            ...(plan.highlightProfile ? ["Your profile shown first in search, with a gold badge"] : []),
+            ...(plan.letMatchesContact ? ["Members can see your contact details without using their views"] : []),
+            ...(plan.privateBrowsing ? ["Private browsing: your visits are not shown to anyone"] : []),
           ].map((t) => (
             <li key={t} className="flex gap-2.5">
               <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /> {t}
             </li>
           ))}
         </ul>
-        {current ? (
+        {current && timing.mode === "UPGRADE" ? (
+          <p className="rounded-xl border border-gold/50 bg-gold/10 p-4 text-sm">
+            <strong>Upgrade:</strong> {plan.name} starts on the day you pay and replaces your <strong>{current.planName}</strong> plan
+            (valid until {formatDate(current.endsAt)}). The days and contact views left on {current.planName} end then; contacts you
+            have already viewed stay visible.
+          </p>
+        ) : current && timing.mode === "RENEWAL" ? (
           <p className="rounded-xl bg-secondary/70 p-4 text-sm">
-            You already have <strong>{current.planName}</strong> until {formatDate(current.endsAt)}. This plan will start when it ends,
-            so you do not lose any days.
+            <strong>Renewal:</strong> you have <strong>{current.planName}</strong> until {formatDate(current.endsAt)}. {plan.name} starts on{" "}
+            {formatDate(timing.startsAt)}, when your current plan{timing.startsAt.getTime() > current.endsAt.getTime() ? "s end" : " ends"}, so
+            you do not lose any days.
           </p>
         ) : null}
         <Link href="/plans" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">

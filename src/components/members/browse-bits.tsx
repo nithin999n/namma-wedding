@@ -4,7 +4,20 @@ import { EmptyState } from "@/components/account/bits";
 import type { Viewer } from "@/server/services/search.service";
 
 /** Shown while the member's own profile is not live: they can browse, but nobody can find them yet. */
-export function NotVisibleBanner({ status }: { status: Viewer["profileStatus"] }) {
+export function NotVisibleBanner({ status, paused = false }: { status: Viewer["profileStatus"]; paused?: boolean }) {
+  if (status === "LIVE" && paused) {
+    return (
+      <p role="status" className="mb-6 flex items-start gap-3 rounded-2xl border border-gold/50 bg-secondary/60 p-4 text-sm text-foreground/85">
+        <EyeOffIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span>
+          You have hidden your profile, so other members cannot find you right now.{" "}
+          <Link href="/account/settings#visibility" className="font-semibold text-primary underline underline-offset-2">
+            Show my profile again
+          </Link>
+        </span>
+      </p>
+    );
+  }
   if (status === "LIVE") return null;
   const hidden = status === "HIDDEN" || status === "BLOCKED";
   const text = hidden

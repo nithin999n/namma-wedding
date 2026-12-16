@@ -25,7 +25,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/search">["s
 
   return (
     <>
-      <NotVisibleBanner status={viewer.profileStatus} />
+      <NotVisibleBanner status={viewer.profileStatus} paused={viewer.paused} />
       <SearchFilters f={f} cities={options.cities} educations={options.educations} />
       <p className="mt-6 mb-4 text-sm text-muted-foreground" role="status">
         {result.total === 0 ? "No profiles match these filters." : `${result.total} profile${result.total === 1 ? "" : "s"} found`}

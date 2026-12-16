@@ -48,9 +48,16 @@ export interface Completeness {
 export interface Membership {
   planName: string;
   endsAt: string;
+  /** Whole days until it ends (rounded up). */
+  daysLeft: number;
   contactViewLimit: number;
   contactViewsUsed: number;
   unlimitedForAccepted: boolean;
+  highlightProfile: boolean;
+  letMatchesContact: boolean;
+  privateBrowsing: boolean;
+  /** A renewal already bought, starting when this plan ends. */
+  next: { planName: string; startsAt: string; endsAt: string } | null;
 }
 
 const strings = z.array(z.string()).catch([]);
@@ -229,15 +236,27 @@ export async function publishMyProfile(
 /** The member's current paid membership, if any (dates as ISO strings for the UI). */
 export async function getActiveMembership(userId: string, now = new Date()): Promise<Membership | null> {
   const sub = await getActiveSubscription(userId, now);
-  return sub
-    ? {
-        planName: sub.planName,
-        endsAt: sub.endsAt.toISOString(),
-        contactViewLimit: sub.contactViewLimit,
-        contactViewsUsed: sub.contactViewsUsed,
-        unlimitedForAccepted: sub.unlimitedForAccepted,
-      }
+  if (!sub) return null;
+  const next = await db.subscription.findFirst({
+    where: { userId, status: "ACTIVE", startsAt: { gt: now } },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true, plan: { select: { name: true } } },
+  });
+  const last = next
+    ? await db.subscription.findFirst({ where: { userId, status: "ACTIVE" }, orderBy: { endsAt: "desc" }, select: { endsAt: true } })
     : null;
+  return {
+    planName: sub.planName,
+    endsAt: sub.endsAt.toISOString(),
+    daysLeft: Math.max(0, Math.ceil((sub.endsAt.getTime() - now.getTime()) / 86_400_000)),
+    contactViewLimit: sub.contactViewLimit,
+    contactViewsUsed: sub.contactViewsUsed,
+    unlimitedForAccepted: sub.unlimitedForAccepted,
+    highlightProfile: sub.highlightProfile,
+    letMatchesContact: sub.letMatchesContact,
+    privateBrowsing: sub.privateBrowsing,
+    next: next && last ? { planName: next.plan.name, startsAt: next.startsAt.toISOString(), endsAt: last.endsAt.toISOString() } : null,
+  };
 }
 
 export interface MemberOverview {

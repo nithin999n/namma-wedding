@@ -2,16 +2,24 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  AlertTriangleIcon,
   ArrowRightIcon,
+  BellIcon,
   CheckIcon,
   CircleIcon,
   CrownIcon,
+  EyeIcon,
+  EyeOffIcon,
   HeartHandshakeIcon,
+  HeartIcon,
   LifeBuoyIcon,
+  MessageCircleIcon,
   PencilLineIcon,
   SearchIcon,
+  SettingsIcon,
   SparklesIcon,
   UserRoundIcon,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KasutiPattern } from "@/components/brand/kasuti-pattern";
@@ -25,6 +33,9 @@ import { getMemberOverview, type MemberOverview } from "@/server/services/profil
 import { listMyPhotos, type MyPhoto } from "@/server/services/photo.service";
 import { OwnPhoto } from "@/components/account/own-photo";
 import { matchesEmptyState } from "@/components/account/member-states";
+import { visitorCount } from "@/server/services/visitor.service";
+import { unreadCounts } from "@/server/services/notification.service";
+import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "My account" };
 
@@ -94,6 +105,12 @@ function MembershipCard({ o }: { o: MemberOverview }) {
       </div>
       {m ? (
         <div className="mt-5 flex-1 space-y-4 text-sm">
+          {m.daysLeft <= 7 && !m.next ? (
+            <p role="status" className="flex items-start gap-2 rounded-xl bg-gold/15 p-3 text-foreground">
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+              Ends {m.daysLeft <= 1 ? "tomorrow" : `in ${m.daysLeft} days`}. Renew now and lose no days.
+            </p>
+          ) : null}
           <dl className="grid grid-cols-2 gap-4">
             <div>
               <dt className="text-muted-foreground">Valid until</dt>
@@ -125,10 +142,30 @@ function MembershipCard({ o }: { o: MemberOverview }) {
               {m.unlimitedForAccepted ? " · Members who accept your interest do not count" : ""}
             </p>
           </div>
+          {m.next ? (
+            <p className="rounded-xl bg-secondary/70 p-3 text-xs">
+              <strong>{m.next.planName}</strong> starts {formatDate(m.next.startsAt)} and runs until {formatDate(m.next.endsAt)}.
+            </p>
+          ) : null}
+          <ul className="flex flex-wrap gap-1.5" aria-label="Included in your plan">
+            {[
+              ["Messages", true],
+              ["Who viewed me", true],
+              ["Featured in search", m.highlightProfile],
+              ["Open contact", m.letMatchesContact],
+              ["Private browsing", m.privateBrowsing],
+            ]
+              .filter(([, on]) => on)
+              .map(([label]) => (
+                <li key={String(label)} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-primary">
+                  <CheckIcon className="size-3" aria-hidden="true" /> {label}
+                </li>
+              ))}
+          </ul>
         </div>
       ) : (
         <ul className="mt-5 flex-1 space-y-2 text-sm text-foreground/80">
-          {["View complete profiles and family details", "See phone numbers and email", "Send unlimited interests"].map((t) => (
+          {["View complete profiles and family details", "See phone numbers and email", "Send interests and start conversations", "See who viewed your profile"].map((t) => (
             <li key={t} className="flex gap-2">
               <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /> {t}
             </li>
@@ -178,7 +215,11 @@ function ChecklistCard({ o }: { o: MemberOverview }) {
 const QUICK_LINKS = [
   { href: "/account/profile", label: "My profile", text: "See your profile as you entered it", icon: UserRoundIcon },
   { href: "/account/profile/edit", label: "Edit profile", text: "Update details and partner preferences", icon: PencilLineIcon },
+  { href: "/account/messages", label: "Messages", text: "Chat with members you are connected to", icon: MessageCircleIcon },
+  { href: "/account/visitors", label: "Who viewed me", text: "Members who opened your profile", icon: EyeIcon },
   { href: "/search", label: "Search", text: "Filter by age, religion, city and more", icon: SearchIcon },
+  { href: "/account/notifications", label: "Notifications", text: "Interests, messages and reminders", icon: BellIcon },
+  { href: "/account/settings", label: "Settings", text: "Emails, privacy, password and your data", icon: SettingsIcon },
   { href: "/plans", label: "Plans", text: "Compare memberships and prices", icon: CrownIcon },
   { href: "/contact", label: "Help & support", text: "Email or call our team", icon: LifeBuoyIcon },
 ] as const;
@@ -189,7 +230,7 @@ function QuickLinks() {
       <h2 id="quick-links-title" className="text-2xl font-semibold">
         Quick links
       </h2>
-      <RevealGroup className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
+      <RevealGroup className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {QUICK_LINKS.map((l) => (
           <RevealItem key={l.href}>
             <Link
@@ -214,9 +255,83 @@ function QuickLinks() {
   );
 }
 
+interface Activity {
+  views: number;
+  interests: number;
+  messages: number;
+  notifications: number;
+}
+
+async function activityFor(userId: string): Promise<Activity | null> {
+  try {
+    const [views, interests, counts] = await Promise.all([
+      visitorCount(userId),
+      db.interest.count({ where: { receiverId: userId, status: "PENDING" } }),
+      unreadCounts(userId),
+    ]);
+    return { views, interests, messages: counts.messages, notifications: counts.notifications };
+  } catch {
+    return null;
+  }
+}
+
+function StatTile({ href, icon: Icon, value, label }: { href: string; icon: LucideIcon; value: number; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-center gap-3 rounded-2xl border bg-card p-4 transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-gold/60 hover:shadow-[0_18px_40px_-28px_rgba(42,26,20,0.45)]"
+    >
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gold/15 text-primary ring-1 ring-gold/40 transition-colors group-hover:bg-gold/25">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-heading text-3xl leading-none font-semibold lining-nums tabular-nums">{value}</span>
+        <span className="mt-1 block text-xs leading-snug text-muted-foreground">{label}</span>
+      </span>
+    </Link>
+  );
+}
+
+function ActivityStrip({ a }: { a: Activity }) {
+  return (
+    <RevealGroup className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <RevealItem>
+        <StatTile href="/account/visitors" icon={EyeIcon} value={a.views} label="Profile views (90 days)" />
+      </RevealItem>
+      <RevealItem>
+        <StatTile href="/account/interests" icon={HeartIcon} value={a.interests} label="Interests waiting for you" />
+      </RevealItem>
+      <RevealItem>
+        <StatTile href="/account/messages" icon={MessageCircleIcon} value={a.messages} label="Unread messages" />
+      </RevealItem>
+      <RevealItem>
+        <StatTile href="/account/notifications" icon={BellIcon} value={a.notifications} label="New notifications" />
+      </RevealItem>
+    </RevealGroup>
+  );
+}
+
+function PausedBanner() {
+  return (
+    <p role="status" className="flex items-start gap-3 rounded-2xl border border-gold/50 bg-secondary/60 p-4 text-sm text-foreground/85">
+      <EyeOffIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+      <span>
+        You have hidden your profile, so members cannot find you right now.{" "}
+        <Link href="/account/settings#visibility" className="font-semibold text-primary underline underline-offset-2">
+          Show my profile again
+        </Link>
+      </span>
+    </p>
+  );
+}
+
 async function Dashboard() {
   const auth = await requireMemberPage();
-  const [o, myPhotos] = await Promise.all([getMemberOverview(auth.id), listMyPhotos(auth.id).catch(() => null)]);
+  const [o, myPhotos, activity] = await Promise.all([
+    getMemberOverview(auth.id),
+    listMyPhotos(auth.id).catch(() => null),
+    activityFor(auth.id),
+  ]);
   if (!o) {
     return (
       <EmptyState
@@ -230,7 +345,9 @@ async function Dashboard() {
   const matches = matchesEmptyState(o);
   return (
     <div className="space-y-8">
+      {o.profile.pausedAt ? <PausedBanner /> : null}
       <WelcomeCard o={o} photos={myPhotos?.photos ?? []} />
+      {activity ? <ActivityStrip a={activity} /> : null}
       <RevealGroup className="grid gap-5 md:grid-cols-2">
         <RevealItem>
           <MembershipCard o={o} />

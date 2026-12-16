@@ -128,12 +128,17 @@ Logged in as test02, now Gold with 50 contact views.
 2. test04 opens NW900003. The contact box says "You and Divya are connected, so viewing these details is free on your plan". **View contact** does not change the count (75 of 75).
 3. test04 opens NW900001, which has no accepted interest. **View contact** uses one view (74 of 75).
 
-## 6. Renewal
+## 6. Renewal and upgrade
 
 test02 buys Gold again while the first plan is still running.
-- The new plan **starts when the current one ends**.
-- The account card keeps showing the current plan's count.
+- The new plan **starts when the current one ends** (renewing: the same plan, or one that costs the same or less).
+- The dashboard's membership card says "Gold starts … and runs until …" under the current plan.
 - Admin → **Active memberships** lists both, ending soonest first.
+
+test02 then buys **Diamond Plus** (costs more: an upgrade).
+- The checkout page explains it first: "starts today… your current plan ends today".
+- After paying, Diamond Plus starts **now**. The old Gold ends today (status CANCELLED), its unused days and contact views are not carried over, and the queued Gold renewal moves to after Diamond Plus, keeping its length.
+- The rules are explained on **/plans → Renewing and upgrading**.
 
 ## 7. Admin
 
@@ -299,6 +304,65 @@ SMS_ENABLED=true SMS_PROVIDER=mock ALLOW_MOCK_SMS=true npx next start -p 3100 > 
 BASE_URL=http://localhost:3100 SMS_LOG_FILE=sms-server.log npm run test:e2e:sms
 ```
 
+## 13. Messages
+
+Members chat only after an interest is **accepted**, and a **paid** member must write first.
+1. test04 (paid, Gold) sends an interest to test03; test03 accepts.
+2. test03 (free) opens **Messages**: the chat says a paid member has to start it; the box is disabled.
+3. test04 opens test03's profile → **Message Divya** → writes "Namaskara". The bottom-nav **Messages** badge and the bell on test03's side update within ~20 seconds; the chat polls every 4 seconds.
+4. test03 replies. Phone numbers, email addresses, links and social IDs are refused for free members with a clear message ("Please remove …"); paid members may share them.
+5. test04 sees **Seen** under his last message once test03 has opened the chat.
+6. Report a message: hover (desktop) or tap the flag next to a received message → reason. It shows up in **Admin → Reports** with the message text. Three different members reporting the same person hides the profile automatically.
+7. Block: **Block** in the chat header or on the profile. Both sides disappear for each other (search, matches, profile, chat). Unblock in **Account settings → Blocked members**.
+
+Emails: at most **one new-message email per conversation per hour**, never containing the message text, and none if the member read the chat in the last 2 minutes.
+
+## 14. Notifications
+
+The bell (top right) shows unread notifications for: interest received, interest accepted, new message, profile viewed (paid members only), membership ending in 7 days, and membership ended. **Mark all as read** clears the count. Each also goes by email unless turned off in **Account settings → Email notifications**.
+
+## 15. Who viewed my profile
+
+**Dashboard → Who viewed me** (or /account/visitors).
+- Free members see only the number of views in the last 90 days, over blurred cards, with an upgrade button. The API never sends who it was.
+- Paid members see the members (latest first, with "Viewed 2 hours ago" and a visit count), get a bell line, and at most one "viewed your profile" email a day.
+- Members on **Platinum Private** (private browsing) are never recorded.
+
+## 16. Plan perks
+
+- **Featured** (Diamond Plus and above): shown first in search and matches, with a gold border and a "Featured" badge, while the plan runs.
+- **Open contact** (Diamond Plus and above): any member who can see the profile, free members included (their own profile must be live and not hidden), can view the contact without using a view. Free members are limited to 20 a day.
+- **Accepted matches free** (Gold Plus and above): contacts of members whose interest was accepted (either way) do not use a view.
+- **Contact views** per plan, with the counter on the dashboard membership card.
+
+## 17. Membership lifecycle
+
+- Plans end automatically at their end date (access stops at once; a job marks them EXPIRED every 15 minutes).
+- 7 days before the end: a bell line, an email, and an "Ends in N days" warning on the dashboard, unless a renewal is already queued. When a plan ends: a bell line and an email.
+- To test without waiting: move a plan's `endsAt` in the database, then **POST /api/v1/admin/jobs/membership** as admin (or wait up to 15 minutes).
+
+## 18. Account settings
+
+**/account/settings**:
+- **Change password**: needs the current one; every other device is signed out; an email confirms it.
+- **Change email**: a 6-digit code goes to the new address; after it is confirmed, the old address gets a notice.
+- **Hide my profile for now**: out of search, matches, the public preview and photos; interests and messages are kept, but the member cannot send any until they show it again.
+- **Download my data**: a JSON file of the account, profile, interests, messages, payments, memberships, contact views, visits, blocks, reports and notifications.
+- **Delete account** (password + type DELETE): signed out everywhere, out of search, name and personal details anonymised, photos and the member's sent messages removed, memberships ended, payment records kept. The email can register again.
+
+## Automated tests for messages, notifications, perks and account settings
+
+They use demo members test13–test21 and throwaway `e2e-*@example.test` accounts (removed afterwards), and read emails from the dev server's console output:
+
+```bash
+SMTP_HOST= PAYMENT_PROVIDER=mock npx next dev -p 3100 > e2e-server.log 2>&1
+BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:messages
+BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:perks
+BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:account
+```
+
+They refuse to run against production.
+
 ## Clean up after testing locally
 
 Delete the test data for the demo members in the database. **Never** run this on the live server with real members.
@@ -312,4 +376,8 @@ DELETE i FROM Interest i JOIN User u ON u.id = i.senderId WHERE u.email LIKE '%@
 DELETE s FROM Subscription s JOIN User u ON u.id = s.userId WHERE u.email LIKE '%@example.test';
 DELETE p FROM Payment p JOIN `Order` o ON o.id = p.orderId JOIN User u ON u.id = o.userId WHERE u.email LIKE '%@example.test';
 DELETE o FROM `Order` o JOIN User u ON u.id = o.userId WHERE u.email LIKE '%@example.test';
+DELETE c FROM Conversation c JOIN User u ON u.id = c.userAId OR u.id = c.userBId WHERE u.email LIKE '%@example.test';
+DELETE n FROM Notification n JOIN User u ON u.id = n.userId WHERE u.email LIKE '%@example.test';
+DELETE v FROM ProfileVisit v JOIN User u ON u.id = v.viewerId OR u.id = v.viewedId WHERE u.email LIKE '%@example.test';
+DELETE b FROM UserBlock b JOIN User u ON u.id = b.blockerId OR u.id = b.blockedId WHERE u.email LIKE '%@example.test';
 ```

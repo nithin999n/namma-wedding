@@ -7,6 +7,7 @@ import { requireActiveSubscription } from "@/server/services/membership.service"
 import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard } from "@/server/services/search.service";
 import { sendNotification } from "@/server/providers/email";
 import { interestAcceptedEmail, interestReceivedEmail } from "@/server/emails/notification-emails";
+import { emailRecipient, notifySafely } from "@/server/services/notification.service";
 import { Prisma } from "@/generated/prisma/client";
 
 export type InterestDecision = "ACCEPT" | "DECLINE";
@@ -19,6 +20,9 @@ export async function sendInterest(userId: string, profileCode: string, message:
   const viewer = await getViewer(userId);
   await requireActiveSubscription(userId, "send interests");
   await requireVerifiedPhone(userId);
+  if (viewer.paused) {
+    throw new AppError(ErrorCode.FORBIDDEN, "Your profile is hidden (Account settings). Show it again to send interests.", 403);
+  }
   if (viewer.profileStatus !== "LIVE") {
     throw new AppError(
       ErrorCode.FORBIDDEN,
@@ -30,7 +34,7 @@ export async function sendInterest(userId: string, profileCode: string, message:
   }
   const target = await db.profile.findFirst({
     where: { AND: [visibleTo(viewer), { profileCode: profileCode.toUpperCase() }] },
-    select: { userId: true, firstName: true, user: { select: { email: true } } },
+    select: { userId: true, firstName: true },
   });
   if (!target) throw new AppError(ErrorCode.NOT_FOUND, "This profile is not available.", 404);
 
@@ -51,9 +55,14 @@ export async function sendInterest(userId: string, profileCode: string, message:
       select: { id: true },
     });
     const me = await db.profile.findUniqueOrThrow({ where: { userId }, select: { firstName: true, profileCode: true } });
-    sendNotification(
-      interestReceivedEmail({ to: target.user.email, name: target.firstName, fromName: me.firstName, fromCode: me.profileCode }),
-    );
+    await notifySafely(target.userId, {
+      type: "INTEREST_RECEIVED",
+      title: `${me.firstName} (${me.profileCode}) sent you an interest`,
+      body: "Accept or decline from your Interests page.",
+      link: "/account/interests",
+    });
+    const to = await emailRecipient(target.userId, "emailInterestReceived");
+    if (to) sendNotification(interestReceivedEmail({ to: to.email, name: to.firstName, fromName: me.firstName, fromCode: me.profileCode }));
     return created;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -79,21 +88,20 @@ export async function respondToInterest(userId: string, interestId: string, deci
   if (status === "ACCEPTED") {
     const i = await db.interest.findUniqueOrThrow({
       where: { id: interestId },
-      select: {
-        sender: { select: { email: true, profile: { select: { firstName: true } } } },
-        receiver: { select: { profile: { select: { firstName: true, profileCode: true } } } },
-      },
+      select: { senderId: true, receiver: { select: { profile: { select: { firstName: true, profileCode: true } } } } },
     });
     const receiver = i.receiver.profile;
     if (receiver) {
-      sendNotification(
-        interestAcceptedEmail({
-          to: i.sender.email,
-          name: i.sender.profile?.firstName ?? "there",
-          byName: receiver.firstName,
-          byCode: receiver.profileCode,
-        }),
-      );
+      await notifySafely(i.senderId, {
+        type: "INTEREST_ACCEPTED",
+        title: `${receiver.firstName} (${receiver.profileCode}) accepted your interest`,
+        body: "You can now send a message and view contact details.",
+        link: `/profile/${receiver.profileCode}`,
+      });
+      const to = await emailRecipient(i.senderId, "emailInterestAccepted");
+      if (to) {
+        sendNotification(interestAcceptedEmail({ to: to.email, name: to.firstName, byName: receiver.firstName, byCode: receiver.profileCode }));
+      }
     }
   }
   return { status };
@@ -116,12 +124,7 @@ export interface InterestLists {
 /** Interests the member received and sent, newest first. */
 export async function listInterests(userId: string): Promise<InterestLists> {
   const viewer = await getViewer(userId);
-  const select = {
-    ...cardSelect,
-    status: true,
-    gender: true,
-    user: { select: { status: true } },
-  } as const;
+  const select = { ...cardSelect, userId: true } as const;
   const [received, sent] = await Promise.all([
     db.interest.findMany({
       where: { receiverId: userId, status: { not: "WITHDRAWN" } },
@@ -137,9 +140,15 @@ export async function listInterests(userId: string): Promise<InterestLists> {
     }),
   ]);
 
-  // Same visibility rule as search: only live, active, opposite-gender profiles are shown.
+  // Same visibility rule as search (live, active, opposite gender, not hidden for now, not blocked either way).
+  const ids = [...received.map((i) => i.sender.profile?.userId), ...sent.map((i) => i.receiver.profile?.userId)].filter(
+    (x): x is string => Boolean(x),
+  );
+  const visible = new Set(
+    (await db.profile.findMany({ where: { AND: [visibleTo(viewer), { userId: { in: ids } }] }, select: { userId: true } })).map((p) => p.userId),
+  );
   const show = (p: Prisma.ProfileGetPayload<{ select: typeof select }> | null) =>
-    p && p.status === "LIVE" && p.gender !== viewer.gender && p.user.status === "ACTIVE" ? toCard(p, viewer.isPaid) : null;
+    p && visible.has(p.userId) ? toCard(p, viewer.isPaid) : null;
 
   return {
     received: received.map((i) => ({ id: i.id, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.sender.profile) })),

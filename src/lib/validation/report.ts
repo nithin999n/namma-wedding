@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Why a member reports a profile (web form, API and, later, the mobile app). */
-export const REPORT_REASONS = ["FAKE_PROFILE", "ABUSIVE", "ALREADY_MARRIED", "INAPPROPRIATE_PHOTO", "OTHER"] as const;
+export const REPORT_REASONS = ["FAKE_PROFILE", "ABUSIVE", "ALREADY_MARRIED", "INAPPROPRIATE_PHOTO", "SCAM", "OTHER"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
 export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
@@ -9,6 +9,7 @@ export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
   ABUSIVE: "Abusive or rude behaviour",
   ALREADY_MARRIED: "Already married",
   INAPPROPRIATE_PHOTO: "Inappropriate photo",
+  SCAM: "Asking for money, or a scam",
   OTHER: "Something else",
 };
 

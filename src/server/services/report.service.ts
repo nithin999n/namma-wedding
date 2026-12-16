@@ -11,6 +11,7 @@ import { profileReportedEmail } from "@/server/emails/notification-emails";
 import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { getViewer, visibleTo } from "@/server/services/search.service";
 import { adminProfileSelect, toAdminProfile, type AdminProfile } from "@/server/services/admin.service";
+import { receivedMessage } from "@/server/services/message.service";
 
 /** Open reports from this many different members hide a live profile until an admin checks it. */
 export const AUTO_HIDE_REPORTS = 3;
@@ -50,13 +51,41 @@ export async function reportProfile(
   await db.report.create({
     data: { reporterId: user.id, reportedId: target.userId, reason: input.reason, details: input.details },
   });
+  return afterReport({ userId: target.userId, profileCode: target.profileCode }, input.reason, input.details);
+}
 
+/**
+ * A member reports a message they received. It counts like a profile report towards the automatic hide
+ * (reports from different members). The message text is kept with the report as it was, for the team.
+ */
+export async function reportMessage(
+  user: AuthUser,
+  messageId: string,
+  input: { reason: ReportReason; details: string | null },
+): Promise<{ autoHidden: boolean }> {
+  await enforceRateLimits([[RateRules.reportEmail, user.email]]);
+  const m = await receivedMessage(user.id, messageId);
+  const already = await db.report.findFirst({ where: { reporterId: user.id, messageId: m.id }, select: { id: true } });
+  if (already) throw new AppError(ErrorCode.CONFLICT, "You have already reported this message. Our team will look into it.", 409);
+  await db.report.create({
+    data: { reporterId: user.id, reportedId: m.senderId, reason: input.reason, details: input.details, messageId: m.id, messageText: m.body },
+  });
+  return afterReport({ userId: m.senderId, profileCode: m.profileCode }, input.reason, input.details, true);
+}
+
+/** Auto-hide after reports from several members, and tell the support inbox. */
+async function afterReport(
+  target: { userId: string; profileCode: string },
+  reason: ReportReason,
+  details: string | null,
+  aboutMessage = false,
+): Promise<{ autoHidden: boolean }> {
   const reporters = await openReporters(target.userId);
   let autoHidden = false;
   if (reporters >= AUTO_HIDE_REPORTS) {
     // Only a live profile; never undoes a block. moderatedBy stays empty: no admin has looked yet.
     const { count } = await db.profile.updateMany({
-      where: { id: target.id, status: "LIVE" },
+      where: { userId: target.userId, status: "LIVE" },
       data: {
         status: "HIDDEN",
         hiddenReason: `Hidden automatically after reports from ${reporters} members`,
@@ -70,8 +99,8 @@ export async function reportProfile(
   sendNotification(
     profileReportedEmail({
       profileCode: target.profileCode,
-      reason: REPORT_REASON_LABELS[input.reason],
-      details: input.details,
+      reason: `${aboutMessage ? "a message: " : ""}${REPORT_REASON_LABELS[reason]}`,
+      details,
       openReports: reporters,
       autoHidden,
     }),
@@ -88,6 +117,8 @@ export interface ReportItem {
   createdAt: string;
   /** The reporter's own profile ID (or their email if they have none), so the admin can follow up. */
   reporter: string;
+  /** For a reported chat message: its text as it was when reported. */
+  messageText: string | null;
 }
 
 export interface ReportedProfile {
@@ -110,7 +141,7 @@ export async function listReportedProfiles(limit = 30): Promise<ReportedProfile[
     orderBy: { createdAt: "asc" },
     take: 500,
     select: {
-      id: true, reason: true, details: true, createdAt: true, reportedId: true, reporterId: true,
+      id: true, reason: true, details: true, createdAt: true, reportedId: true, reporterId: true, messageText: true,
       reporter: { select: { email: true, profile: { select: { profileCode: true } } } },
     },
   });
@@ -140,6 +171,7 @@ export async function listReportedProfiles(limit = 30): Promise<ReportedProfile[
         details: r.details,
         createdAt: r.createdAt.toISOString(),
         reporter: r.reporter.profile?.profileCode ?? r.reporter.email,
+        messageText: r.messageText,
       })),
     };
   });

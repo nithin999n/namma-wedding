@@ -28,6 +28,7 @@ export default function PrivacyPolicyPage() {
         <li><strong>Profile details you choose to share:</strong> height, marital status, mother tongue, religion, caste or community, gothra, location, education, occupation, income range, family details, lifestyle, horoscope details, a description about yourself, partner preferences and photos.</li>
         <li><strong>Contact details:</strong> your email address and mobile number. One mobile number can be used for only one account. We may verify it with a one-time code sent by SMS.</li>
         <li><strong>Payment information:</strong> the plan purchased, amount, date and transaction reference. Card, UPI and bank details are collected directly by our payment gateway partner. We never see or store them.</li>
+        <li><strong>Activity on the site:</strong> interests, messages you send and receive, members you block or report, and (unless your plan includes private browsing) the profiles you visit, which paid members can see in &ldquo;Who viewed my profile&rdquo;.</li>
         <li><strong>Technical information:</strong> IP address, device and browser type and login times, used for security and to prevent misuse.</li>
       </ul>
 
@@ -37,7 +38,8 @@ export default function PrivacyPolicyPage() {
         <li>To show your profile to other members and recommend suitable matches for marriage.</li>
         <li>To monitor profiles and photos, act on reports from members, and detect fake profiles, fraud and abuse.</li>
         <li>To process membership payments and send receipts.</li>
-        <li>To send you service messages such as one-time codes, interest notifications and membership reminders.</li>
+        <li>To send you service messages such as one-time codes, interest and message notifications and membership reminders. You can turn off each kind of notification email in Account settings.</li>
+        <li>To check reported messages. Our team reads a message only when a member reports it.</li>
         <li>To respond to your questions and complaints, and to meet our legal obligations.</li>
       </ul>
       <p>We do not sell your personal information, and we do not use it for unrelated advertising.</p>
@@ -75,9 +77,10 @@ export default function PrivacyPolicyPage() {
       <h2>6. Data security and retention</h2>
       <p>
         We use encrypted connections (HTTPS), hashed passwords, access controls and regular backups. We keep your
-        information while your account is active. When you delete your account, we remove your profile from search
-        straight away and delete or anonymise your personal information within 90 days. Payment records are kept for
-        as long as tax and accounting laws require.
+        information while your account is active. You can delete your account yourself from Account settings. When
+        you do, we remove your profile from search straight away and remove or anonymise your personal information
+        (name, contact details, profile details, photos and the messages you sent) at once, and in any case within 90
+        days, including backups. Payment records are kept for as long as tax and accounting laws require.
       </p>
 
       <h2>7. Your rights</h2>
@@ -85,8 +88,9 @@ export default function PrivacyPolicyPage() {
       <ul>
         <li>view and correct your profile information from your account;</li>
         <li>change who can see your photos, and turn the public preview on or off;</li>
-        <li>withdraw consent and ask us to delete your account (email our support team from your registered address);</li>
-        <li>ask for a summary of the personal information we hold about you;</li>
+        <li>hide your profile for a while, choose which emails you receive, and block members (Account settings);</li>
+        <li>withdraw consent and delete your account yourself from Account settings, or ask our support team to do it;</li>
+        <li>download a copy of the personal information we hold about you (Account settings → Your data);</li>
         <li>raise a complaint with our Grievance Officer (see below).</li>
       </ul>
 

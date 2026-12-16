@@ -42,6 +42,14 @@ export const RateRules = {
   phoneOtpSend: { name: "phone-otp-send:email", subject: "email", limit: 5, windowSeconds: 15 * 60, message: SEND_MESSAGE },
   phoneOtpVerify: { name: "phone-otp-verify:email", subject: "email", limit: 30, windowSeconds: 15 * 60, message: VERIFY_MESSAGE },
   reportEmail: { name: "report:email", subject: "email", limit: 10, windowSeconds: 24 * 60 * 60, message: "You have sent several reports today." },
+  /** Free members viewing contacts opened by the other member's plan (letMatchesContact). */
+  freeContactEmail: { name: "free-contact:email", subject: "email", limit: 20, windowSeconds: 24 * 60 * 60, message: "You have viewed many contact details today." },
+  /** Chat messages per member: generous for a real conversation, stops spam bursts. */
+  messageSendEmail: { name: "message-send:email", subject: "email", limit: 60, windowSeconds: 10 * 60, message: "You are sending messages very quickly." },
+  /** Password checks in Account settings (change password, change email, delete account). */
+  accountPasswordEmail: { name: "account-password:email", subject: "email", limit: 10, windowSeconds: 15 * 60, message: "There have been too many password attempts." },
+  /** "Download my data". */
+  dataExportEmail: { name: "data-export:email", subject: "email", limit: 5, windowSeconds: 24 * 60 * 60, message: "You have downloaded your data several times today." },
 } satisfies Record<string, RateRule>;
 
 const bucketKey = (rule: RateRule, subject: string) => `${rule.name}:${subject.toLowerCase()}`.slice(0, 191);

@@ -25,7 +25,7 @@ async function Matches({ searchParams }: { searchParams: PageProps<"/matches">["
 
   return (
     <>
-      <NotVisibleBanner status={viewer.profileStatus} />
+      <NotVisibleBanner status={viewer.profileStatus} paused={viewer.paused} />
       <p className="mb-4 text-sm text-muted-foreground">
         {result.usesPreferences
           ? "Picked using your partner preferences (age, height, religion and marital status). "

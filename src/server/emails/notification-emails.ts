@@ -170,13 +170,15 @@ export function profileReportedEmail(p: {
   });
 }
 
-/** Security notice after a password reset (all devices were signed out). */
-export function passwordChangedEmail(r: Recipient): EmailMessage {
+/** Security notice after a password reset or change (other devices were signed out). */
+export function passwordChangedEmail(r: Recipient & { keptThisDevice?: boolean }): EmailMessage {
   return build({
     recipient: r,
     subject: "Your Nammawedding password was changed",
     paragraphs: [
-      "The password for your Nammawedding account was just changed, and you have been signed out on all devices.",
+      r.keptThisDevice
+        ? "The password for your Nammawedding account was just changed from Account settings. You stay logged in on the device you used; every other device was signed out."
+        : "The password for your Nammawedding account was just changed, and you have been signed out on all devices.",
       `If this was you, no action is needed. If it was not you, please reset your password right away and contact us at ${business.supportEmail}.`,
     ],
     button: { label: "Log in", path: "/login" },
@@ -220,5 +222,85 @@ export function interestAcceptedEmail(r: Recipient & { byName: string; byCode: s
       "You can now view their contact details from their profile and take the next step with your families.",
     ],
     button: { label: "View profile", path: `/profile/${r.byCode}` },
+  });
+}
+
+/** A new chat message. Never includes the message text (it may be personal); at most one per conversation per hour. */
+export function newMessageEmail(r: Recipient & { fromName: string; fromCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `New message from ${r.fromName} (${r.fromCode})`,
+    paragraphs: [
+      `${r.fromName} (${r.fromCode}) sent you a message on Nammawedding.`,
+      "Open your messages to read it and reply. For your safety, never send money or bank details to anyone you meet online.",
+      "You can turn these emails off in Account settings.",
+    ],
+    button: { label: "Read message", path: `/account/messages/${r.fromCode}` },
+  });
+}
+
+/** Paid members: someone viewed their profile (at most once a day). */
+export function profileViewedEmail(r: Recipient & { byName: string; byCode: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `${r.byName} (${r.byCode}) viewed your profile`,
+    paragraphs: [
+      `${r.byName} (${r.byCode}) viewed your profile on Nammawedding.`,
+      "See everyone who viewed your profile, and send an interest to the ones you like.",
+      "You can turn these emails off in Account settings.",
+    ],
+    button: { label: "Who viewed my profile", path: "/account/visitors" },
+  });
+}
+
+export function membershipExpiringEmail(r: Recipient & { planName: string; endsOn: string; daysLeft: number }): EmailMessage {
+  const when = r.daysLeft <= 1 ? "tomorrow" : `in ${r.daysLeft} days`;
+  return build({
+    recipient: r,
+    subject: `Your ${r.planName} membership ends ${when}`,
+    paragraphs: [
+      `Your ${r.planName} membership ends on ${r.endsOn}. After that you will see the free view of profiles, and you will not be able to view contact details or send interests.`,
+      "Renew now and your new plan starts when this one ends, so you lose no days. Choosing a higher plan starts it straight away.",
+    ],
+    button: { label: "Renew or upgrade", path: "/plans" },
+  });
+}
+
+export function membershipExpiredEmail(r: Recipient & { planName: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: `Your ${r.planName} membership has ended`,
+    paragraphs: [
+      `Your ${r.planName} membership has ended. Your profile is still live and members can still find you and send you interests.`,
+      "Choose a plan to see complete profiles and contact details, send interests and start conversations again.",
+    ],
+    button: { label: "See plans", path: "/plans" },
+  });
+}
+
+/** To the OLD address after the member changed their email. */
+export function emailChangedEmail(r: Recipient & { newEmail: string }): EmailMessage {
+  const [user, domain] = r.newEmail.split("@");
+  const masked = `${(user ?? "").slice(0, 2)}***@${domain ?? ""}`;
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding email address was changed",
+    paragraphs: [
+      `The email address on your Nammawedding account was changed to ${masked}. This address will no longer receive emails from us.`,
+      `If you did not do this, please contact us right away at ${business.supportEmail}.`,
+    ],
+  });
+}
+
+/** The member deleted their own account from Account settings. */
+export function accountSelfDeletedEmail(r: Recipient): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding account has been deleted",
+    paragraphs: [
+      "As you asked, your Nammawedding account has been deleted. Your profile, photos and messages have been removed and your personal details anonymised. Payment records are kept as the law requires.",
+      "Thank you for trying Nammawedding. You are welcome to register again any time.",
+      `If you did not do this, please contact us right away at ${business.supportEmail}.`,
+    ],
   });
 }

@@ -6,7 +6,7 @@ import { ErrorCode } from "@/lib/api-types";
 import { formatRupees } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 import type { AuthUser } from "@/server/auth/session";
-import { assertCanPurchase } from "@/server/services/membership.service";
+import { assertCanPurchase, runningSubscriptionWhere } from "@/server/services/membership.service";
 import { getPaymentProvider, MockPaymentProvider, paymentsEnabled } from "@/server/providers/payment";
 import type { CheckoutForm, PaymentResult } from "@/server/providers/payment";
 import { sendNotification } from "@/server/providers/email";
@@ -28,6 +28,49 @@ export type PlanSnapshot = z.infer<typeof snapshotSchema>;
 
 const dateIN = (d: Date) =>
   new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(d);
+
+// ─── When a new plan starts ─────────────────────────────────
+
+/**
+ * NEW: no plan running, starts now. RENEWAL: the same plan, or one that costs the same or less, bought while a
+ * plan is running: it starts when the last plan already bought ends, so no days are lost. UPGRADE: a plan that
+ * costs more than the running one: it starts on the payment date and replaces the running plan (its remaining
+ * days and contact views end; contacts already viewed stay visible). Explained on the plans and checkout pages.
+ */
+export type PurchaseMode = "NEW" | "RENEWAL" | "UPGRADE";
+
+export interface PlanTiming {
+  mode: PurchaseMode;
+  startsAt: Date;
+  /** UPGRADE: the running plan that ends on the payment date. */
+  replaces: { id: string; planName: string; endsAt: Date } | null;
+}
+
+type Tx = Pick<typeof db, "subscription">;
+
+async function planTiming(tx: Tx, userId: string, planId: string, pricePaise: number, now: Date): Promise<PlanTiming> {
+  const running = await tx.subscription.findFirst({
+    where: { userId, ...runningSubscriptionWhere(now) },
+    orderBy: { endsAt: "asc" },
+    select: { id: true, planId: true, endsAt: true, plan: { select: { name: true } }, order: { select: { amountPaise: true } } },
+  });
+  if (running && running.planId !== planId && pricePaise > running.order.amountPaise) {
+    return { mode: "UPGRADE", startsAt: now, replaces: { id: running.id, planName: running.plan.name, endsAt: running.endsAt } };
+  }
+  const last = await tx.subscription.findFirst({
+    where: { userId, status: "ACTIVE", endsAt: { gt: now } },
+    orderBy: { endsAt: "desc" },
+    select: { endsAt: true },
+  });
+  return last ? { mode: "RENEWAL", startsAt: last.endsAt, replaces: null } : { mode: "NEW", startsAt: now, replaces: null };
+}
+
+/** What buying this plan now would do (checkout page, mobile app). Dates move to the payment date when paid. */
+export async function previewPurchase(userId: string, planCode: string): Promise<PlanTiming & { planName: string }> {
+  const plan = await db.plan.findFirst({ where: { code: planCode.toUpperCase(), isActive: true }, select: { id: true, name: true, pricePaise: true } });
+  if (!plan) throw new AppError(ErrorCode.NOT_FOUND, "This plan is not available.", 404);
+  return { ...(await planTiming(db, userId, plan.id, plan.pricePaise, new Date())), planName: plan.name };
+}
 
 // ─── Create order ───────────────────────────────────────────
 
@@ -146,20 +189,30 @@ export async function applyPaymentResult(provider: string, result: PaymentResult
 
     const snap = snapshotSchema.parse(order.planSnapshot);
     const now = new Date();
-    // Buying again before the current plan ends adds the new period after it.
-    const current = await tx.subscription.findFirst({
-      where: { userId: order.userId, status: "ACTIVE", endsAt: { gt: now } },
-      orderBy: { endsAt: "desc" },
-      select: { endsAt: true },
-    });
-    const startsAt = current ? current.endsAt : now;
+    const timing = await planTiming(tx, order.userId, order.planId, order.amountPaise, now);
+    const endsAt = new Date(timing.startsAt.getTime() + snap.durationDays * DAY_MS);
+    if (timing.mode === "UPGRADE" && timing.replaces) {
+      // The running plan ends now; renewals already bought move to after the new plan.
+      await tx.subscription.update({ where: { id: timing.replaces.id }, data: { status: "CANCELLED", endsAt: now } });
+      const queued = await tx.subscription.findMany({
+        where: { userId: order.userId, status: "ACTIVE", startsAt: { gt: now } },
+        orderBy: { startsAt: "asc" },
+        select: { id: true, startsAt: true, endsAt: true },
+      });
+      let next = endsAt;
+      for (const q of queued) {
+        const length = q.endsAt.getTime() - q.startsAt.getTime();
+        await tx.subscription.update({ where: { id: q.id }, data: { startsAt: next, endsAt: new Date(next.getTime() + length) } });
+        next = new Date(next.getTime() + length);
+      }
+    }
     await tx.subscription.create({
       data: {
         userId: order.userId,
         planId: order.planId,
         orderId: order.id,
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + snap.durationDays * DAY_MS),
+        startsAt: timing.startsAt,
+        endsAt,
         contactViewLimit: snap.contactViewLimit,
       },
     });

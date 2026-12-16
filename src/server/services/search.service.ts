@@ -8,7 +8,7 @@ import { MARITAL_STATUSES, RELIGIONS, normalizeReligion } from "@/lib/validation
 import { PAGE_SIZE, type SearchFilters } from "@/lib/validation/search";
 import type { PhotoRef } from "@/lib/photo-rules";
 import { coverPhotoSelect, photoRef } from "@/server/photos/refs";
-import { getActiveSubscription } from "@/server/services/membership.service";
+import { getActiveSubscription, runningSubscriptionWhere } from "@/server/services/membership.service";
 import type { Gender, Prisma, ProfileStatus } from "@/generated/prisma/client";
 
 /**
@@ -25,6 +25,8 @@ export interface ProfileCard {
   motherTongue: string;
   /** The main live photo, a "paid members only" placeholder, or none. */
   photo: PhotoRef;
+  /** Their plan highlights their profile: shown first in search and matches, with a gold badge. */
+  highlighted: boolean;
 }
 
 export interface ProfilePage {
@@ -40,30 +42,55 @@ export interface Viewer {
   profileId: string;
   gender: Gender;
   profileStatus: ProfileStatus;
+  /** The member hid their own profile for a while (Account settings). */
+  paused: boolean;
   /** Has an active paid membership (decides "paid members only" photos). */
   isPaid: boolean;
 }
 
 export async function getViewer(userId: string): Promise<Viewer> {
   const [profile, sub] = await Promise.all([
-    db.profile.findUnique({ where: { userId }, select: { id: true, gender: true, status: true } }),
+    db.profile.findUnique({ where: { userId }, select: { id: true, gender: true, status: true, pausedAt: true } }),
     getActiveSubscription(userId),
   ]);
   if (!profile) {
     throw new AppError(ErrorCode.NOT_FOUND, "You need a matrimony profile to browse members.", 404);
   }
-  return { userId, profileId: profile.id, gender: profile.gender, profileStatus: profile.status, isPaid: sub !== null };
+  return {
+    userId,
+    profileId: profile.id,
+    gender: profile.gender,
+    profileStatus: profile.status,
+    paused: profile.pausedAt !== null,
+    isPaid: sub !== null,
+  };
 }
 
 const opposite = (g: Gender): Gender => (g === "MALE" ? "FEMALE" : "MALE");
 
 /**
  * Who a member may ever see: live profiles of the opposite gender whose account is active
- * (never drafts, or profiles the team or member reports have hidden or blocked).
- * Shared by search, matches, the profile page and interests, so the rule lives in one place.
+ * (never drafts, profiles the team or member reports have hidden or blocked, or profiles their owner has
+ * hidden for a while), and never someone either of them has blocked.
+ * Shared by search, matches, the profile page, interests and messages, so the rule lives in one place.
  */
-export function visibleTo(viewer: Viewer): Prisma.ProfileWhereInput {
-  return { status: "LIVE", gender: opposite(viewer.gender), user: { status: "ACTIVE" }, userId: { not: viewer.userId } };
+export function visibleTo(viewer: Pick<Viewer, "userId" | "gender">): Prisma.ProfileWhereInput {
+  return {
+    status: "LIVE",
+    pausedAt: null,
+    gender: opposite(viewer.gender),
+    userId: { not: viewer.userId },
+    user: {
+      status: "ACTIVE",
+      blocksMade: { none: { blockedId: viewer.userId } },
+      blockedBy: { none: { blockerId: viewer.userId } },
+    },
+  };
+}
+
+/** Profiles whose running plan highlights them (the "highlightProfile" perk). */
+export function highlightedWhere(now = new Date()): Prisma.ProfileWhereInput {
+  return { user: { subscriptions: { some: { ...runningSubscriptionWhere(now), plan: { highlightProfile: true } } } } };
 }
 
 export const cardSelect = {
@@ -79,7 +106,7 @@ export const cardSelect = {
 
 type CardRow = Prisma.ProfileGetPayload<{ select: typeof cardSelect }>;
 
-export function toCard(r: CardRow, viewerIsPaid: boolean, today = new Date()): ProfileCard {
+export function toCard(r: CardRow, viewerIsPaid: boolean, today = new Date(), highlighted = false): ProfileCard {
   return {
     profileCode: r.profileCode,
     firstName: r.firstName,
@@ -89,6 +116,7 @@ export function toCard(r: CardRow, viewerIsPaid: boolean, today = new Date()): P
     religion: normalizeReligion(r.religion),
     motherTongue: r.motherTongue,
     photo: photoRef(r, viewerIsPaid),
+    highlighted,
   };
 }
 
@@ -114,19 +142,31 @@ export function religionWhere(religions: readonly string[]): Prisma.ProfileWhere
   return { OR: or };
 }
 
+/**
+ * One page of results. Members whose plan highlights their profile come first (newest first among them),
+ * then everyone else (newest first). The two groups are counted and paged as one list.
+ */
 async function page(viewer: Viewer, where: Prisma.ProfileWhereInput, pageNo: number): Promise<ProfilePage> {
-  const [total, rows] = await Promise.all([
-    db.profile.count({ where }),
-    db.profile.findMany({
-      where,
-      select: cardSelect,
-      orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
-      skip: (pageNo - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-  ]);
-  const today = new Date();
-  return { items: rows.map((r) => toCard(r, viewer.isPaid, today)), total, page: pageNo, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  const now = new Date();
+  const top: Prisma.ProfileWhereInput = { AND: [where, highlightedWhere(now)] };
+  const rest: Prisma.ProfileWhereInput = { AND: [where, { NOT: highlightedWhere(now) }] };
+  const orderBy = [{ publishedAt: "desc" as const }, { id: "asc" as const }];
+  const [total, topCount] = await Promise.all([db.profile.count({ where }), db.profile.count({ where: top })]);
+
+  const skip = (pageNo - 1) * PAGE_SIZE;
+  const topRows =
+    skip < topCount ? await db.profile.findMany({ where: top, select: cardSelect, orderBy, skip, take: PAGE_SIZE }) : [];
+  const restTake = PAGE_SIZE - topRows.length;
+  const restRows =
+    restTake > 0
+      ? await db.profile.findMany({ where: rest, select: cardSelect, orderBy, skip: Math.max(0, skip - topCount), take: restTake })
+      : [];
+  return {
+    items: [...topRows.map((r) => toCard(r, viewer.isPaid, now, true)), ...restRows.map((r) => toCard(r, viewer.isPaid, now, false))],
+    total,
+    page: pageNo,
+    pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+  };
 }
 
 /** Browse / search with filters. Any member may search; results only ever contain free fields. */

@@ -74,9 +74,11 @@ export function ContactBox({ profileCode, name, initial }: { profileCode: string
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              {state.free
-                ? `You and ${name} are connected, so viewing these details is free on your plan.`
-                : `Viewing ${name}'s phone and email uses 1 of your ${state.viewsLeft} remaining contact views. Seeing them again later is free.`}
+              {state.why === "OPEN_CONTACT"
+                ? `${name}'s plan lets members contact them directly, so viewing these details is free.`
+                : state.free
+                  ? `You and ${name} are connected, so viewing these details is free on your plan.`
+                  : `Viewing ${name}'s phone and email uses 1 of your ${state.viewsLeft} remaining contact views. Seeing them again later is free.`}
             </p>
             <Button type="button" onClick={() => void reveal()} disabled={pending} className="h-11 w-full rounded-full">
               {pending ? "Unlocking…" : "View contact"}

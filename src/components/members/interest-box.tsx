@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckIcon, HeartIcon, XIcon } from "lucide-react";
+import { CheckIcon, HeartIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { apiPost } from "@/lib/api-client";
-import type { InterestState } from "@/server/services/profile-view.service";
+import type { InterestState, ProfileView } from "@/server/services/profile-view.service";
 
 const SENT_STATUS: Record<InterestState["status"], string> = {
   PENDING: "Interest sent. Waiting for a reply.",
@@ -43,6 +43,27 @@ export function RespondButtons({ interestId, name }: { interestId: string; name:
   );
 }
 
+/** "Message": opens the conversation. A free member can open it only once a paid member has written first. */
+function MessageButton({ profileCode, name, chat }: { profileCode: string; name: string; chat: ProfileView["chat"] }) {
+  if (chat.started || chat.canStart) {
+    return (
+      <Button asChild className="h-11 w-full rounded-full">
+        <Link href={`/account/messages/${profileCode}`}>
+          <MessageCircleIcon className="size-4" aria-hidden="true" /> {chat.started ? `Message ${name}` : `Start a conversation`}
+        </Link>
+      </Button>
+    );
+  }
+  return (
+    <div className="space-y-2 rounded-xl bg-secondary/60 p-3 text-sm text-muted-foreground">
+      <p>A paid member starts the conversation. When {name} writes to you, you can reply for free.</p>
+      <Button asChild variant="outline" className="h-10 w-full rounded-full">
+        <Link href="/plans">Upgrade to message first</Link>
+      </Button>
+    </div>
+  );
+}
+
 /** Interest panel on a profile: send (paid members), reply (anyone), or show where things stand. */
 export function InterestBox({
   profileCode,
@@ -50,12 +71,14 @@ export function InterestBox({
   interest,
   isPaid,
   profileLive,
+  chat,
 }: {
   profileCode: string;
   name: string;
   interest: InterestState | null;
   isPaid: boolean;
   profileLive: boolean;
+  chat: ProfileView["chat"];
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -83,7 +106,12 @@ export function InterestBox({
       </div>
     );
   } else if (interest?.status === "ACCEPTED") {
-    body = <p className="text-sm font-medium text-emerald-800">You and {name} are connected. You can now take the next step with your families.</p>;
+    body = (
+      <div className="space-y-3">
+        <p className="text-sm font-medium text-emerald-800">You and {name} are connected. You can now take the next step with your families.</p>
+        <MessageButton profileCode={profileCode} name={name} chat={chat} />
+      </div>
+    );
   } else if (interest?.direction === "RECEIVED") {
     body = <p className="text-sm text-muted-foreground">You declined {name}&apos;s interest.</p>;
   } else if (interest) {

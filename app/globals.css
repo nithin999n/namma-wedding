@@ -108,6 +108,11 @@
   h1, h2, h3, h4 {
     @apply font-heading tracking-tight;
   }
+  /* The display serif draws old-style figures by default ("1" looks like "I", "0" like "o"):
+     use lining figures wherever it shows numbers (counts, prices, percentages). */
+  h1, h2, h3, h4, .font-heading {
+    font-variant-numeric: lining-nums;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -140,6 +145,18 @@
 .nw-spin-rev { animation: nw-spin 140s linear infinite reverse; }
 .nw-sheen { animation: nw-sheen 9s ease-in-out infinite alternate; will-change: transform; }
 .nw-rise { animation: nw-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Member area: a count badge popping in, and the gold sheen on highlighted profile cards. */
+@keyframes nw-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.nw-pop { animation: nw-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes nw-bubble {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.nw-bubble { animation: nw-bubble 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /* Component classes live in the components layer so utilities (e.g. text-gold-soft) can override them. */
 @layer components {

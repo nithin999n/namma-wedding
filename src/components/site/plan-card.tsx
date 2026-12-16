@@ -18,10 +18,11 @@ function featureRows(plan: PublicPlan): FeatureRow[] {
   return [
     { label: `View up to ${plan.contactViewLimit} contact numbers`, included: true },
     { label: "Unlimited contacts for accepted matches", included: plan.unlimitedForAccepted },
-    { label: "Send unlimited interests", included: true },
+    { label: "Send unlimited interests and start chats", included: true },
+    { label: "See who viewed your profile", included: true },
     { label: "Full profiles, family and horoscope details", included: true },
-    { label: "Your profile highlighted in search", included: plan.highlightProfile },
-    { label: "Let matches contact you directly", included: plan.letMatchesContact },
+    { label: "Featured first in search, with a gold badge", included: plan.highlightProfile },
+    { label: "Members see your contact free, without using views", included: plan.letMatchesContact },
     { label: "Private browsing — view profiles without being seen", included: plan.privateBrowsing },
     ...plan.features.map((label) => ({ label, included: true })),
   ];
@@ -51,7 +52,7 @@ export function PlanCard({ plan }: { plan: PublicPlan }) {
       {plan.description ? <p className="mt-1 min-h-10 text-sm text-muted-foreground">{plan.description}</p> : null}
 
       <div className="mt-5 border-y border-dashed py-4">
-        <p className="font-heading text-[2.6rem] leading-none font-semibold text-foreground">
+        <p className="font-heading text-[2.6rem] leading-none font-semibold text-foreground lining-nums tabular-nums">
           {formatRupees(plan.pricePaise)}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">for {formatDuration(plan.durationDays)}</p>

@@ -5,6 +5,8 @@ import { ErrorCode } from "@/lib/api-types";
 import { getActiveSubscription, type ActiveSubscription } from "@/server/services/membership.service";
 import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard, type Viewer } from "@/server/services/search.service";
 import { livePhotosOrder } from "@/server/photos/refs";
+import { recordVisit } from "@/server/services/visitor.service";
+import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { Prisma } from "@/generated/prisma/client";
 
 /**
@@ -52,10 +54,16 @@ export interface ContactDetails {
   phone: string | null;
 }
 
+/**
+ * Why "View contact" costs nothing: an accepted interest on a plan with unlimitedForAccepted, or the other
+ * member's plan lets matches contact them (letMatchesContact), which also works for free members.
+ */
+export type FreeContactReason = "ACCEPTED" | "OPEN_CONTACT";
+
 /** What the contact box shows. Contact details are only included once revealed. */
 export type ContactState =
   | { state: "LOCKED" } // free member: upgrade to see contacts
-  | { state: "AVAILABLE"; free: boolean; viewsLeft: number } // paid: "View contact" (free = accepted interest on an unlimited plan)
+  | { state: "AVAILABLE"; free: boolean; why: FreeContactReason | null; viewsLeft: number } // "View contact"
   | { state: "LIMIT_REACHED" }
   | { state: "REVEALED"; contact: ContactDetails };
 
@@ -74,11 +82,13 @@ export interface ProfileView {
   details: PaidDetails | null;
   contact: ContactState;
   interest: InterestState | null;
+  /** Messages: open once an interest is accepted. A paid member starts the conversation; then both can write. */
+  chat: { available: boolean; started: boolean; canStart: boolean };
   viewer: { isPaid: boolean; profileLive: boolean };
 }
 
 /** The profile behind a public profile ID, if this viewer may see it at all. */
-async function findVisible(viewer: Viewer, profileCode: string) {
+export async function findVisible(viewer: Viewer, profileCode: string) {
   const row = await db.profile.findFirst({
     where: { AND: [visibleTo(viewer), { profileCode: profileCode.toUpperCase() }] },
     select: { id: true, userId: true, ...cardSelect },
@@ -105,17 +115,34 @@ async function contactFor(userId: string): Promise<ContactDetails> {
   return { email: u.email, phone: u.phone };
 }
 
+/** The other member's running plan lets anyone who can see their profile view their contact details. */
+async function opensContact(userId: string): Promise<boolean> {
+  return (await getActiveSubscription(userId))?.letMatchesContact ?? false;
+}
+
+function freeReason(sub: ActiveSubscription | null, interest: InterestState | null, openContact: boolean): FreeContactReason | null {
+  if (openContact) return "OPEN_CONTACT";
+  if (sub?.unlimitedForAccepted && acceptedBetween(interest)) return "ACCEPTED";
+  return null;
+}
+
 function contactState(
   sub: ActiveSubscription | null,
   alreadyViewed: boolean,
   interest: InterestState | null,
+  openContact: boolean,
 ): Exclude<ContactState, { state: "REVEALED" }> | "REVEAL" {
-  if (!sub) return { state: "LOCKED" };
+  const why = freeReason(sub, interest, openContact);
+  if (!sub && !why) return { state: "LOCKED" };
   if (alreadyViewed) return "REVEAL";
-  const free = sub.unlimitedForAccepted && acceptedBetween(interest);
-  const viewsLeft = Math.max(0, sub.contactViewLimit - sub.contactViewsUsed);
-  if (!free && viewsLeft === 0) return { state: "LIMIT_REACHED" };
-  return { state: "AVAILABLE", free, viewsLeft };
+  const viewsLeft = sub ? Math.max(0, sub.contactViewLimit - sub.contactViewsUsed) : 0;
+  if (!why && viewsLeft === 0) return { state: "LIMIT_REACHED" };
+  return { state: "AVAILABLE", free: why !== null, why, viewsLeft };
+}
+
+async function conversationExists(a: string, b: string): Promise<boolean> {
+  const [userAId, userBId] = a < b ? [a, b] : [b, a];
+  return (await db.conversation.count({ where: { userAId, userBId } })) > 0;
 }
 
 /**
@@ -125,17 +152,24 @@ function contactState(
 export async function getProfileView(userId: string, profileCode: string): Promise<ProfileView> {
   const viewer = await getViewer(userId);
   const target = await findVisible(viewer, profileCode);
-  const [sub, interest] = await Promise.all([getActiveSubscription(userId), interestBetween(userId, target.userId)]);
+  const [sub, interest, openContact, started] = await Promise.all([
+    getActiveSubscription(userId),
+    interestBetween(userId, target.userId),
+    opensContact(target.userId),
+    conversationExists(userId, target.userId),
+  ]);
+  // Not awaited: a slow write must not delay the page. Skipped for private browsing (inside recordVisit).
+  void recordVisit(userId, target.userId, sub);
 
-  let details: PaidDetails | null = null;
+  // Paid details are loaded only for paid viewers, so they can never reach a free member.
+  const details: PaidDetails | null = sub ? await db.profile.findUniqueOrThrow({ where: { id: target.id }, select: paidSelect }) : null;
   let contact: ContactState = { state: "LOCKED" };
-  if (sub) {
-    const [d, viewed] = await Promise.all([
-      db.profile.findUniqueOrThrow({ where: { id: target.id }, select: paidSelect }),
-      db.contactView.findUnique({ where: { viewerId_viewedId: { viewerId: userId, viewedId: target.userId } }, select: { id: true } }),
-    ]);
-    details = d;
-    const s = contactState(sub, viewed !== null, interest);
+  if (sub || openContact) {
+    const viewed = await db.contactView.findUnique({
+      where: { viewerId_viewedId: { viewerId: userId, viewedId: target.userId } },
+      select: { id: true },
+    });
+    const s = contactState(sub, viewed !== null, interest, openContact);
     contact = s === "REVEAL" ? { state: "REVEALED", contact: await contactFor(target.userId) } : s;
   }
 
@@ -151,14 +185,16 @@ export async function getProfileView(userId: string, profileCode: string): Promi
     details,
     contact,
     interest,
-    viewer: { isPaid: sub !== null, profileLive: viewer.profileStatus === "LIVE" },
+    chat: { available: acceptedBetween(interest), started, canStart: sub !== null },
+    viewer: { isPaid: sub !== null, profileLive: viewer.profileStatus === "LIVE" && !viewer.paused },
   };
 }
 
 /**
- * "View contact": paid members only. Seeing the same member again is always free. On plans with
- * unlimitedForAccepted, members who accepted an interest (either way) are free too; otherwise one
- * view is taken from the plan's limit. The count and the record are written in one transaction,
+ * "View contact". Seeing the same member again is always free. Free (no view used) when the other member's
+ * plan lets matches contact them — this also works for free members, whose own profile must then be live —
+ * or, on plans with unlimitedForAccepted, when an interest was accepted (either way). Otherwise paid members
+ * only, and one view is taken from the plan's limit. The count and the record are written in one transaction,
  * so a double tap never charges twice and the limit can never be exceeded.
  */
 export async function revealContact(
@@ -167,11 +203,22 @@ export async function revealContact(
 ): Promise<{ contact: ContactDetails; charged: boolean; viewsLeft: number }> {
   const viewer = await getViewer(userId);
   const target = await findVisible(viewer, profileCode);
-  const sub = await getActiveSubscription(userId);
-  if (!sub) throw new AppError(ErrorCode.PAYMENT_REQUIRED, "Upgrade to a paid plan to see contact details.", 402);
-
-  const interest = await interestBetween(userId, target.userId);
-  const free = sub.unlimitedForAccepted && acceptedBetween(interest);
+  const [sub, openContact, interest] = await Promise.all([
+    getActiveSubscription(userId),
+    opensContact(target.userId),
+    interestBetween(userId, target.userId),
+  ]);
+  if (!sub && !openContact) throw new AppError(ErrorCode.PAYMENT_REQUIRED, "Upgrade to a paid plan to see contact details.", 402);
+  if (!sub) {
+    // Free members: only with a live profile of their own (so the other family can see who is asking),
+    // and a daily cap against collecting numbers.
+    if (viewer.profileStatus !== "LIVE" || viewer.paused) {
+      throw new AppError(ErrorCode.FORBIDDEN, "Please publish your profile (and make sure it is not hidden) to see contact details.", 403);
+    }
+    const email = (await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } })).email;
+    await enforceRateLimits([[RateRules.freeContactEmail, email]]);
+  }
+  const free = freeReason(sub, interest, openContact) !== null;
 
   const charge = () => db.$transaction(async (tx) => {
     const existing = await tx.contactView.findUnique({
@@ -179,7 +226,7 @@ export async function revealContact(
       select: { id: true },
     });
     if (existing) return false;
-    if (!free) {
+    if (!free && sub) {
       const took = await tx.subscription.updateMany({
         where: { id: sub.id, contactViewsUsed: { lt: sub.contactViewLimit } },
         data: { contactViewsUsed: { increment: 1 } },
@@ -192,7 +239,7 @@ export async function revealContact(
         );
       }
     }
-    await tx.contactView.create({ data: { viewerId: userId, viewedId: target.userId, subscriptionId: sub.id } });
+    await tx.contactView.create({ data: { viewerId: userId, viewedId: target.userId, subscriptionId: sub?.id ?? null } });
     return !free;
   });
   let charged: boolean;
@@ -204,13 +251,12 @@ export async function revealContact(
     charged = false;
   }
 
-  const after = await db.subscription.findUniqueOrThrow({
-    where: { id: sub.id },
-    select: { contactViewLimit: true, contactViewsUsed: true },
-  });
+  const after = sub
+    ? await db.subscription.findUniqueOrThrow({ where: { id: sub.id }, select: { contactViewLimit: true, contactViewsUsed: true } })
+    : null;
   return {
     contact: await contactFor(target.userId),
     charged,
-    viewsLeft: Math.max(0, after.contactViewLimit - after.contactViewsUsed),
+    viewsLeft: after ? Math.max(0, after.contactViewLimit - after.contactViewsUsed) : 0,
   };
 }

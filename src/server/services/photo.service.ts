@@ -6,6 +6,7 @@ import { ErrorCode } from "@/lib/api-types";
 import { MAX_PHOTOS, type PhotoSize } from "@/lib/photo-rules";
 import type { AuthUser } from "@/server/auth/session";
 import { getStorage } from "@/server/providers/storage";
+import { blockedEitherWay } from "@/server/services/block.service";
 import { sendNotification } from "@/server/providers/email";
 import { photoRemovedEmail } from "@/server/emails/notification-emails";
 import { PhotoFileError, processPhoto } from "@/server/photos/image";
@@ -195,6 +196,18 @@ export async function setPhotoVisibility(userId: string, visibility: PhotoVisibi
   return listMyPhotos(userId);
 }
 
+/** Account deletion: every photo of the profile, rows and files. Returns how many were removed. */
+export async function removeAllPhotos(profileId: string): Promise<number> {
+  const photos = await db.photo.findMany({ where: { profileId }, select: { id: true, storageKey: true } });
+  await db.photo.deleteMany({ where: { profileId } });
+  for (const ph of photos) {
+    await removeFiles(ph.storageKey).catch((err: unknown) => {
+      console.error("[photos] could not delete files for a deleted account:", err instanceof Error ? err.message : err);
+    });
+  }
+  return photos.length;
+}
+
 /** The owner's main live photo for their own dashboard and profile page. */
 export async function myMainPhoto(userId: string): Promise<{ id: string; status: MyPhoto["status"] } | null> {
   return db.photo.findFirst({
@@ -215,11 +228,12 @@ const opposite = (g: "MALE" | "FEMALE") => (g === "MALE" ? "FEMALE" : "MALE");
  *   active account, opposite gender), and for "paid members only" profiles only while they have a paid membership.
  * Everything else is answered as "not found", so photo ids cannot be probed.
  */
-async function mayView(viewer: AuthUser, photo: { status: string; profile: { userId: string; status: string; gender: "MALE" | "FEMALE"; photoVisibility: PhotoVisibility; user: { status: string } } }): Promise<boolean> {
+async function mayView(viewer: AuthUser, photo: { status: string; profile: { userId: string; status: string; pausedAt: Date | null; gender: "MALE" | "FEMALE"; photoVisibility: PhotoVisibility; user: { status: string } } }): Promise<boolean> {
   if (viewer.role === "ADMIN" || photo.profile.userId === viewer.id) return true;
   if (photo.status !== "LIVE") return false;
   const p = photo.profile;
-  if (p.status !== "LIVE" || p.user.status !== "ACTIVE") return false;
+  if (p.status !== "LIVE" || p.pausedAt !== null || p.user.status !== "ACTIVE") return false;
+  if (await blockedEitherWay(viewer.id, p.userId)) return false;
   const own = await db.profile.findUnique({ where: { userId: viewer.id }, select: { gender: true } });
   if (!own || p.gender !== opposite(own.gender)) return false;
   if (p.photoVisibility === "PAID_MEMBERS") return (await getActiveSubscription(viewer.id)) !== null;
@@ -233,7 +247,7 @@ export async function readPhoto(viewer: AuthUser, photoId: string, size: PhotoSi
     select: {
       storageKey: true,
       status: true,
-      profile: { select: { userId: true, status: true, gender: true, photoVisibility: true, user: { select: { status: true } } } },
+      profile: { select: { userId: true, status: true, pausedAt: true, gender: true, photoVisibility: true, user: { select: { status: true } } } },
     },
   });
   if (!photo || !(await mayView(viewer, photo))) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);

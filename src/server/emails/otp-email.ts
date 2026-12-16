@@ -2,7 +2,7 @@ import { business } from "@/lib/site";
 import type { EmailMessage } from "@/server/providers/email/types";
 import { emailLayout, helpText } from "./layout";
 
-export type OtpEmailKind = "EMAIL_VERIFICATION" | "PASSWORD_RESET";
+export type OtpEmailKind = "EMAIL_VERIFICATION" | "PASSWORD_RESET" | "EMAIL_CHANGE";
 
 const copy: Record<OtpEmailKind, { subject: string; intro: string }> = {
   EMAIL_VERIFICATION: {
@@ -12,6 +12,10 @@ const copy: Record<OtpEmailKind, { subject: string; intro: string }> = {
   PASSWORD_RESET: {
     subject: "Reset your Nammawedding password",
     intro: "We received a request to reset your password. Use this code to continue:",
+  },
+  EMAIL_CHANGE: {
+    subject: "Confirm your new Nammawedding email",
+    intro: "You asked to use this email address for your Nammawedding account. Enter this code to confirm it:",
   },
 };
 

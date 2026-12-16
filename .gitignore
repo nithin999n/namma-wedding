@@ -56,3 +56,6 @@ next-env.d.ts
 # deploy secrets that may be created locally
 deploy/*.env
 deploy.conf
+
+# e2e / smoke-test server output (contains test emails and codes)
+*-server.log

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HeartHandshakeIcon } from "lucide-react";
+import Link from "next/link";
+import { HeartHandshakeIcon, MessageCircleIcon } from "lucide-react";
 import { AccountPageHeading } from "@/components/account/section-page";
 import { EmptyState, formatDate } from "@/components/account/bits";
 import { ProfileCard, ProfileGrid, ProfileGridSkeleton } from "@/components/members/profile-card";
@@ -43,6 +44,14 @@ function List({ items, received }: { items: InterestItem[]; received: boolean })
               <div className="space-y-2">
                 <Status i={i} />
                 {received && i.status === "PENDING" ? <RespondButtons interestId={i.id} name={i.other.firstName} /> : null}
+                {i.status === "ACCEPTED" ? (
+                  <Link
+                    href={`/account/messages/${i.other.profileCode}`}
+                    className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  >
+                    <MessageCircleIcon className="size-4" aria-hidden="true" /> Message
+                  </Link>
+                ) : null}
               </div>
             }
           />

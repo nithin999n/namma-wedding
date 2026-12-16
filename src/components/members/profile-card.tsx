@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { MapPinIcon } from "lucide-react";
+import { MapPinIcon, StarIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { ProfilePhoto } from "@/components/members/profile-photo";
 import type { ProfileCard as Card } from "@/server/services/search.service";
 
@@ -7,9 +8,21 @@ import type { ProfileCard as Card } from "@/server/services/search.service";
 export function ProfileCard({ p, footer }: { p: Card; footer?: React.ReactNode }) {
   const place = p.city ?? p.state;
   return (
-    <article className="group flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-gold/60 hover:shadow-[0_18px_40px_-28px_rgba(42,26,20,0.45)]">
+    <article
+      className={cn(
+        "group relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-gold/60 hover:shadow-[0_18px_40px_-28px_rgba(42,26,20,0.45)]",
+        p.highlighted && "border-gold/70 shadow-[0_14px_34px_-26px_rgba(184,137,46,0.9)]",
+      )}
+    >
       <Link href={`/profile/${p.profileCode}`} className="flex flex-1 flex-col outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        <ProfilePhoto name={p.firstName} photo={p.photo} />
+        <div className="relative">
+          <ProfilePhoto name={p.firstName} photo={p.photo} />
+          {p.highlighted ? (
+            <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gold/95 px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-accent-foreground shadow-sm">
+              <StarIcon className="size-3 fill-current" aria-hidden="true" /> Featured
+            </span>
+          ) : null}
+        </div>
         <div className="flex flex-1 flex-col gap-1.5 p-4">
           <div>
             {/* A long name shortens, but the age always stays visible. */}

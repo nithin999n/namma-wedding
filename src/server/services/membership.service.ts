@@ -42,6 +42,17 @@ export interface ActiveSubscription {
   contactViewsUsed: number;
   /** Contact details of members who accepted an interest do not count against the limit. */
   unlimitedForAccepted: boolean;
+  /** Shown first in search and matches, with a gold badge. */
+  highlightProfile: boolean;
+  /** Any member who can see this member's profile may view their contact details, free. */
+  letMatchesContact: boolean;
+  /** Their profile visits are never recorded, so they never appear in "Who viewed my profile". */
+  privateBrowsing: boolean;
+}
+
+/** The ACTIVE subscriptions running right now (a renewal waiting to start is not running yet). */
+export function runningSubscriptionWhere(now = new Date()) {
+  return { status: "ACTIVE" as const, startsAt: { lte: now }, endsAt: { gt: now } };
 }
 
 /**
@@ -51,7 +62,7 @@ export interface ActiveSubscription {
  */
 export async function getActiveSubscription(userId: string, now = new Date()): Promise<ActiveSubscription | null> {
   const sub = await db.subscription.findFirst({
-    where: { userId, status: "ACTIVE", startsAt: { lte: now }, endsAt: { gt: now } },
+    where: { userId, ...runningSubscriptionWhere(now) },
     orderBy: { endsAt: "asc" },
     select: {
       id: true,
@@ -59,7 +70,7 @@ export async function getActiveSubscription(userId: string, now = new Date()): P
       endsAt: true,
       contactViewLimit: true,
       contactViewsUsed: true,
-      plan: { select: { name: true, code: true, unlimitedForAccepted: true } },
+      plan: { select: { name: true, code: true, unlimitedForAccepted: true, highlightProfile: true, letMatchesContact: true, privateBrowsing: true } },
     },
   });
   if (!sub) return null;
@@ -72,6 +83,9 @@ export async function getActiveSubscription(userId: string, now = new Date()): P
     contactViewLimit: sub.contactViewLimit,
     contactViewsUsed: sub.contactViewsUsed,
     unlimitedForAccepted: sub.plan.unlimitedForAccepted,
+    highlightProfile: sub.plan.highlightProfile,
+    letMatchesContact: sub.plan.letMatchesContact,
+    privateBrowsing: sub.plan.privateBrowsing,
   };
 }
 

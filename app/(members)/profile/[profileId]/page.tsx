@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeftIcon, LockIcon, MapPinIcon } from "lucide-react";
+import { ArrowLeftIcon, LockIcon, MapPinIcon, StarIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/components/account/bits";
 import { ProfilePhoto } from "@/components/members/profile-photo";
@@ -10,6 +11,7 @@ import { PhotoGallery } from "@/components/members/photo-gallery";
 import { ContactBox } from "@/components/members/contact-box";
 import { InterestBox } from "@/components/members/interest-box";
 import { ReportProfile } from "@/components/members/report-profile";
+import { BlockMember } from "@/components/members/block-member";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { LABELS } from "@/lib/validation/profile";
 import { cmToFeet, placeLine } from "@/lib/profile-format";
@@ -161,6 +163,36 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
   }
   const { card, details } = view;
   const fullName = details ? `${card.firstName} ${details.lastName}` : card.firstName;
+  // The name and basics: straight after the photo on phones, at the top of the main column on large screens.
+  const header = (className: string) => (
+    <header className={cn("space-y-2", className)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-4xl font-semibold sm:text-5xl">{fullName}</h1>
+        <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">{card.profileCode}</span>
+        {card.highlighted ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-gold/90 px-2.5 py-1 text-xs font-bold text-accent-foreground">
+            <StarIcon className="size-3 fill-current" aria-hidden="true" /> Featured
+          </span>
+        ) : null}
+      </div>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-foreground/80">
+        <span>{card.age} years</span>
+        {placeLine(card.city, card.state) ? (
+          <span className="inline-flex items-center gap-1">
+            <MapPinIcon className="size-4 text-primary" aria-hidden="true" />
+            {placeLine(card.city, card.state)}
+          </span>
+        ) : null}
+        {card.religion ? <span>{card.religion}</span> : null}
+        <span>{card.motherTongue}</span>
+      </p>
+      {!view.viewer.isPaid ? (
+        <p className="text-sm text-muted-foreground">
+          You are seeing the free view. <Link href="/plans" className="font-semibold text-primary underline underline-offset-2">Upgrade</Link> to see the full profile and contact details.
+        </p>
+      ) : null}
+    </header>
+  );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -180,6 +212,7 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
             ) : null}
           </div>
         )}
+        {header("lg:hidden")}
         <ContactBox profileCode={card.profileCode} name={card.firstName} initial={view.contact} />
         <InterestBox
           profileCode={card.profileCode}
@@ -187,33 +220,16 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
           interest={view.interest}
           isPaid={view.viewer.isPaid}
           profileLive={view.viewer.profileLive}
+          chat={view.chat}
         />
-        <ReportProfile profileCode={card.profileCode} name={card.firstName} />
+        <div className="flex flex-wrap items-start gap-x-2">
+          <ReportProfile profileCode={card.profileCode} name={card.firstName} />
+          <BlockMember profileCode={card.profileCode} name={card.firstName} />
+        </div>
       </aside>
 
       <div className="space-y-5">
-        <header className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-4xl font-semibold sm:text-5xl">{fullName}</h1>
-            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">{card.profileCode}</span>
-          </div>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-foreground/80">
-            <span>{card.age} years</span>
-            {placeLine(card.city, card.state) ? (
-              <span className="inline-flex items-center gap-1">
-                <MapPinIcon className="size-4 text-primary" aria-hidden="true" />
-                {placeLine(card.city, card.state)}
-              </span>
-            ) : null}
-            {card.religion ? <span>{card.religion}</span> : null}
-            <span>{card.motherTongue}</span>
-          </p>
-          {!view.viewer.isPaid ? (
-            <p className="text-sm text-muted-foreground">
-              You are seeing the free view. <Link href="/plans" className="font-semibold text-primary underline underline-offset-2">Upgrade</Link> to see the full profile and contact details.
-            </p>
-          ) : null}
-        </header>
+        {header("hidden lg:block")}
 
         {SECTIONS.map((s) => (
           <section key={s.id} aria-labelledby={`sec-${s.id}`} className="rounded-2xl border bg-card p-5 sm:p-6">

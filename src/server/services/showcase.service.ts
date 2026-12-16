@@ -60,6 +60,7 @@ export function showcaseWhere(): Prisma.ProfileWhereInput {
   return {
     showInPreview: true,
     status: "LIVE",
+    pausedAt: null,
     user: { status: "ACTIVE", role: "USER", ...(isProduction() ? { isDemo: false } : {}) },
   };
 }

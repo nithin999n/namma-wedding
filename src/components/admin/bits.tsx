@@ -99,6 +99,12 @@ export function ReportCard({ r }: { r: ReportedProfile }) {
                 <span className="font-semibold">{REPORT_REASON_LABELS[x.reason]}</span>
                 <span className="text-xs text-muted-foreground"> · by {x.reporter} · {formatDate(x.createdAt)}</span>
               </p>
+              {x.messageText ? (
+                <blockquote className="rounded-lg border-l-3 border-gold bg-secondary/60 px-3 py-2 text-foreground/85">
+                  <span className="block text-xs font-semibold text-muted-foreground">Reported message</span>
+                  <span className="whitespace-pre-line">{x.messageText}</span>
+                </blockquote>
+              ) : null}
               {x.details ? <p className="leading-relaxed whitespace-pre-line text-foreground/85">{x.details}</p> : null}
             </li>
           ))}

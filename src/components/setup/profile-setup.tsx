@@ -8,6 +8,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
+  CheckIcon,
   Loader2Icon,
   PencilIcon,
   SendIcon,
@@ -506,8 +507,14 @@ export function ProfileSetup({
                         <WandSparklesIcon className="size-4" aria-hidden="true" />
                         {v.aboutMe.trim() ? "Replace with a starter draft" : "Write a starter draft for me"}
                       </button>
-                      <span className={cn("text-xs tabular-nums", v.aboutMe.trim().length >= ABOUT_ME_MIN ? "font-semibold text-primary" : "text-muted-foreground")}>
-                        {v.aboutMe.trim().length >= ABOUT_ME_MIN ? "✓ Looks good" : `${v.aboutMe.trim().length} / ${ABOUT_ME_MIN} characters`}
+                      <span className={cn("inline-flex items-center gap-1 text-xs tabular-nums", v.aboutMe.trim().length >= ABOUT_ME_MIN ? "font-semibold text-primary" : "text-muted-foreground")}>
+                        {v.aboutMe.trim().length >= ABOUT_ME_MIN ? (
+                          <>
+                            <CheckIcon className="size-3.5" aria-hidden="true" /> Looks good
+                          </>
+                        ) : (
+                          `${v.aboutMe.trim().length} / ${ABOUT_ME_MIN} characters`
+                        )}
                       </span>
                     </div>
                   </Field>

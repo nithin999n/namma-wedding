@@ -50,6 +50,7 @@ enum OtpPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
   PHONE_VERIFICATION // SMS code; only used when SMS_ENABLED=true
+  EMAIL_CHANGE // code sent to the NEW address when a member changes their email
 }
 
 /// No pre-approval: a profile goes LIVE as soon as the member publishes it. The team monitors
@@ -141,6 +142,8 @@ enum PaymentStatus {
   REFUNDED
 }
 
+/// EXPIRED: the end date passed (set by the membership job). CANCELLED: replaced early by an upgrade
+/// (the new plan starts on the payment date), or the account was deleted.
 enum SubscriptionStatus {
   ACTIVE
   EXPIRED
@@ -159,7 +162,18 @@ enum ReportReason {
   ABUSIVE
   ALREADY_MARRIED
   INAPPROPRIATE_PHOTO
+  SCAM // asking for money, or another scam (mostly from message reports)
   OTHER
+}
+
+/// In-app notifications (the bell). Emails for the same events follow the member's email settings.
+enum NotificationType {
+  INTEREST_RECEIVED
+  INTEREST_ACCEPTED
+  NEW_MESSAGE
+  PROFILE_VIEWED
+  MEMBERSHIP_EXPIRING
+  MEMBERSHIP_EXPIRED
 }
 
 enum ReportStatus {
@@ -190,9 +204,23 @@ model User {
   lastLoginAt     DateTime?
   /// Demo / test account (the seed's @example.test members). Never shown to visitors in production.
   isDemo          Boolean    @default(false)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  deletedAt       DateTime?
+  /// The new address while an email change waits for its code (Account settings).
+  pendingEmail    String?    @db.VarChar(191)
+
+  // Email settings (Account settings → Email notifications). In-app notifications are always on.
+  emailInterestReceived Boolean   @default(true)
+  emailInterestAccepted Boolean   @default(true)
+  /// At most one email per conversation per hour.
+  emailNewMessage       Boolean   @default(true)
+  /// Paid members only; at most one a day.
+  emailProfileViewed    Boolean   @default(true)
+  /// Membership ending in 7 days, and ended.
+  emailMembership       Boolean   @default(true)
+  lastVisitEmailAt      DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
   profile       Profile?
   otps          Otp[]
@@ -214,6 +242,16 @@ model User {
   photosRemoved     Photo[]       @relation("PhotoRemover")
   adminActions      AdminAction[] @relation("AdminActor")
   adminActionsOn    AdminAction[] @relation("AdminTarget")
+
+  // Messages, blocks, notifications, profile visits
+  conversationsA Conversation[] @relation("ConversationA")
+  conversationsB Conversation[] @relation("ConversationB")
+  messagesSent   Message[]      @relation("MessageSender")
+  blocksMade     UserBlock[]    @relation("BlockBlocker")
+  blockedBy      UserBlock[]    @relation("BlockBlocked")
+  notifications  Notification[] @relation("NotificationOwner")
+  visitsMade     ProfileVisit[] @relation("VisitViewer")
+  visitsReceived ProfileVisit[] @relation("VisitViewed")
 
   @@index([status, createdAt])
   @@index([role])
@@ -326,6 +364,9 @@ model Profile {
   publishedAt   DateTime?
   /// When the member confirmed the details are true and agreed to the profile being shown to members.
   consentAt     DateTime?
+  /// The member hid their profile for a while (Account settings): out of search, matches and the preview until
+  /// they show it again. Separate from HIDDEN, which only the team (or reports) sets.
+  pausedAt      DateTime?
   /// Last admin decision: hide / block / restore (for profiles approved before Dec 2026, the approval). Null after an automatic hide.
   moderatedAt   DateTime?
   moderatedById String?
@@ -505,6 +546,10 @@ model Subscription {
   endsAt           DateTime
   contactViewLimit Int
   contactViewsUsed Int                @default(0)
+  /// "Your membership ends in 7 days" sent (email and/or bell).
+  reminderSentAt   DateTime?
+  /// "Your membership has ended" sent.
+  expiredNoticeAt  DateTime?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -519,18 +564,18 @@ model Subscription {
   @@index([status, endsAt])
 }
 
-/// A paid member unlocking another member's phone/email. Counted once per pair
-/// against the subscription's contactViewLimit.
+/// A member unlocking another member's phone/email. Counted once per pair against the subscription's
+/// contactViewLimit. No subscription: free to see (the other member's plan lets matches contact them).
 model ContactView {
   id             String   @id @default(cuid())
   viewerId       String
   viewedId       String
-  subscriptionId String
+  subscriptionId String?
   createdAt      DateTime @default(now())
 
-  viewer       User         @relation("ContactViewer", fields: [viewerId], references: [id], onDelete: Cascade)
-  viewed       User         @relation("ContactViewed", fields: [viewedId], references: [id], onDelete: Cascade)
-  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  viewer       User          @relation("ContactViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewed       User          @relation("ContactViewed", fields: [viewedId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, viewedId])
   @@index([viewedId])
@@ -583,16 +628,116 @@ model Report {
   adminNote    String?      @db.VarChar(1000)
   resolvedById String?
   resolvedAt   DateTime?
+  /// A report about one message (chat): the message, and its text as it was when reported.
+  messageId    String?
+  messageText  String?      @db.VarChar(1000)
   createdAt    DateTime     @default(now())
 
-  reporter   User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  reported   User  @relation("ReportReported", fields: [reportedId], references: [id], onDelete: Cascade)
-  resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  reporter   User     @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported   User     @relation("ReportReported", fields: [reportedId], references: [id], onDelete: Cascade)
+  resolvedBy User?    @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  message    Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt]) // admin queue
   @@index([reportedId, status]) // "how many members reported this profile?" (auto-hide)
   @@index([reporterId])
   @@index([resolvedById])
+  @@index([messageId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Messages, blocks, notifications, profile visits
+// ─────────────────────────────────────────────────────────────
+
+/// One conversation per pair of members, opened by a paid member after an interest is accepted.
+/// userAId < userBId (sorted) so the pair is unique whoever starts it. Per-side state lives in a*/b* columns.
+model Conversation {
+  id            String    @id @default(cuid())
+  userAId       String
+  userBId       String
+  startedById   String
+  lastMessageAt DateTime  @default(now())
+  aLastReadAt   DateTime?
+  bLastReadAt   DateTime?
+  aUnread       Int       @default(0)
+  bUnread       Int       @default(0)
+  /// Last "new message" email to each side (at most one per conversation per hour).
+  aEmailedAt    DateTime?
+  bEmailedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  userA    User      @relation("ConversationA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB    User      @relation("ConversationB", fields: [userBId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([userAId, userBId])
+  @@index([userAId, lastMessageAt])
+  @@index([userBId, lastMessageAt])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  body           String   @db.VarChar(1000)
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  reports      Report[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+/// A member blocked another: neither sees the other in search, matches or profiles, and no messages either way.
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String           @db.VarChar(200)
+  body      String?          @db.VarChar(300)
+  /// Where tapping it goes, e.g. /account/messages/NW123456.
+  link      String           @db.VarChar(200)
+  /// Repeated events update the unread notification with the same key (e.g. one per conversation).
+  dedupeKey String?          @db.VarChar(120)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation("NotificationOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([userId, dedupeKey])
+}
+
+/// "Who viewed my profile": one row per viewer and profile. Never written for members on a private-browsing plan.
+model ProfileVisit {
+  id            String   @id @default(cuid())
+  viewerId      String
+  viewedId      String
+  visits        Int      @default(1)
+  firstViewedAt DateTime @default(now())
+  lastViewedAt  DateTime @default(now())
+
+  viewer User @relation("VisitViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewed User @relation("VisitViewed", fields: [viewedId], references: [id], onDelete: Cascade)
+
+  @@unique([viewerId, viewedId])
+  @@index([viewedId, lastViewedAt])
 }
 
 // ─────────────────────────────────────────────────────────────
