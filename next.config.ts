@@ -27,7 +27,8 @@ const csp = [
   "object-src 'none'",
   "base-uri 'self'",
   // The pay button POSTs a signed form to PayU (which redirects inside *.payu.in) or to Paytm's payment page.
-  `form-action 'self' https://*.payu.in https://securestage.paytmpayments.com https://secure.paytmpayments.com${paytmTestHost}`,
+  // Paytm hosts: any PAYTM_HOST is on one of these domains (checked in paytm-api.ts).
+  `form-action 'self' https://*.payu.in https://*.paytmpayments.com https://*.paytmpayments.in https://*.paytm.in${paytmTestHost}`,
 ].join("; ");
 
 /** HSTS is added by nginx (HTTPS only); everything else is set here so it also applies on localhost. */

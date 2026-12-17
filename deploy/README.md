@@ -343,11 +343,15 @@ Only one gateway is active at a time (`PAYMENT_PROVIDER`); orders already paid t
    PAYTM_MERCHANT_KEY="<live merchant key>"
    PAYTM_WEBSITE="DEFAULT"
    PAYTM_MODE="live"
+   PAYTM_HOST=""
    PAYTM_TEST_HOST=""
    ALLOW_MOCK_PAYMENTS="false"
    TEST_PRICE_RUPEES="1"
    ```
-   then `sudo -iu nammawedding pm2 restart nammawedding --update-env`.
+   then `sudo -iu nammawedding pm2 restart nammawedding --update-env`. Check the keys first with
+   `cd /var/www/nammawedding/current && sudo -u nammawedding npm run paytm:check` (it creates an unpaid ₹1 order on
+   Paytm and prints Paytm's answer; "RESULT: OK" means the live keys work). `PAYTM_HOST` stays empty unless Paytm
+   support gives you another host.
 5. **₹1 live test:** with `TEST_PRICE_RUPEES="1"` every order charges ₹1 (the admin dashboard shows a red
    *Test price is on* warning). Buy a plan with a real UPI payment. Check: the receipt shows the *Paytm transaction
    ID*, the "membership is active" email has the same ID, and Admin → Payments shows *Paytm*, `01 Txn Success` and
@@ -375,7 +379,7 @@ cannot read it; the script fixes the owner, or by hand:
 | Problem | Check |
 |---|---|
 | `502 Bad Gateway` | App not running: `sudo -iu nammawedding pm2 status` / `pm2 logs`. |
-| Checkout says "We could not reach the payment gateway" (Paytm) | `pm2 logs` shows `[payments] paytm could not start order … refused: <code> <message>`. Check `PAYTM_MID`, `PAYTM_MERCHANT_KEY`, `PAYTM_WEBSITE` and `PAYTM_MODE` belong together (live keys with `DEFAULT` and `live`). |
+| Checkout says "We could not reach the payment gateway" (Paytm) | `pm2 logs` shows `[payments] paytm could not start order … refused: <code> <message>`. Check `PAYTM_MID`, `PAYTM_MERCHANT_KEY`, `PAYTM_WEBSITE` and `PAYTM_MODE` belong together (live keys with `DEFAULT` and `live`), then run `npm run paytm:check` and send its output to Paytm support. |
 | Certbot fails | DNS not pointing yet (`nslookup`), or port 80 closed in the Lightsail firewall. |
 | Site not loading at all | HTTPS 443 missing in the Lightsail firewall (step 4). |
 | OTP emails not arriving | `SMTP_PASS` must be a Gmail App password; see `pm2 logs` for SMTP errors. |

@@ -31,6 +31,7 @@ export function getPaymentProvider(): PaymentProvider {
         merchantKey: e.PAYTM_MERCHANT_KEY,
         website: e.PAYTM_WEBSITE,
         mode: e.PAYTM_MODE,
+        host: e.PAYTM_HOST,
         // The stand-in test gateway is never used in production.
         testHost: isProduction() ? undefined : e.PAYTM_TEST_HOST,
       });

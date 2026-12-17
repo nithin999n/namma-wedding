@@ -109,9 +109,13 @@ Uses Paytm's staging servers; no money moves. Never do this on the live server w
    `PAYTM_MERCHANT_KEY` from the Paytm dashboard (*Developers → API keys*, **test** mode). Optional:
    `TEST_PRICE_RUPEES="1"` so every order charges ₹1 (checkout, receipt and Admin → Payments say *Test price*).
    Restart `npm run dev`.
+   First run `npm run paytm:check` (or `npm run paytm:check -- --all` to try every known Paytm staging host). It
+   sends one ₹1 Initiate Transaction exactly as the app does and prints Paytm's full answer, ready to send to Paytm
+   support (add `-- --show-mid` to print the MID in full; the key and signature are never printed). Use the host it
+   reports as working in `PAYTM_HOST` if it is not the default.
 2. Log in as a member, choose **Gold** and click **Pay**. The app calls Paytm's *Initiate Transaction* API and
    your browser opens Paytm's staging payment page. If you see "We could not reach the payment gateway" instead,
-   the server log says what Paytm answered (`[payments] paytm could not start order …`).
+   the server log has Paytm's whole answer (`[payments] paytm could not start order … refused <code> … → HTTP … | body: …`).
 3. Pay with Paytm's staging test instruments:
    - **Wallet:** mobile `7777777777`, password `Paytm12345`, OTP `489871`.
    - **Card:** any Visa or Mastercard number, any future expiry, CVV `123`, OTP `489871`. You then pick

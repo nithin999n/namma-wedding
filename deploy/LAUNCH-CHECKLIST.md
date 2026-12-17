@@ -24,6 +24,7 @@ then (PayU code, security headers, error pages, SEO, polish).
 | `PAYTM_MID` / `PAYTM_MERCHANT_KEY` **new** | empty for now | Live MID and merchant key from the Paytm dashboard, later (README section 15). Never put the key anywhere but this file. |
 | `PAYTM_WEBSITE` **new** | `DEFAULT` | The live website name. |
 | `PAYTM_MODE` **new** | `live` | Only used once `PAYMENT_PROVIDER="paytm"`. |
+| `PAYTM_HOST` **new** | empty | Only if Paytm support names another host than `https://secure.paytmpayments.com`. |
 | `PAYTM_TEST_HOST` **new** | empty | Automated tests only; ignored in production. |
 | `TEST_PRICE_RUPEES` **new** | empty | Set `"1"` only for the ₹1 live test (README section 15), then empty it again. |
 | `ADMIN_EMAIL` | the admin login | `ADMIN_PASSWORD` should already be deleted after the first seed. |

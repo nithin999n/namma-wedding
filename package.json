@@ -25,7 +25,8 @@
     "db:seed": "prisma db seed",
     "db:seed:prod": "prisma db seed -- --no-demo",
     "db:studio": "prisma studio",
-    "brand:assets": "node scripts/generate-brand-assets.mjs"
+    "brand:assets": "node scripts/generate-brand-assets.mjs",
+    "paytm:check": "tsx scripts/paytm-check.mts"
   },
   "dependencies": {
     "@prisma/adapter-mariadb": "^7.10.1",

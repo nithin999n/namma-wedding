@@ -1,13 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import type { CreateOrderInput, CreatedOrder, GatewayReturn, PaymentOutcome, PaymentProvider, PaymentResult, WebhookEvent } from "./types";
-import { paiseToPaytmAmount, paytmAmountToPaise, signPaytmBody, verifyPaytmFields, verifyPaytmResponse } from "./paytm-checksum";
-
-/**
- * Hosts from paytmpayments.com/docs (Initiate Transaction, Show Payment Page, Transaction Status v3).
- * Staging moves no money and only works with staging (test) MIDs and keys.
- */
-const HOSTS = { test: "https://securestage.paytmpayments.com", live: "https://secure.paytmpayments.com" } as const;
+import { paiseToPaytmAmount, paytmAmountToPaise, verifyPaytmFields, verifyPaytmResponse } from "./paytm-checksum";
+import { describePaytmResponse, PAYTM_REQUEST_HEADERS, paytmSignedRequest, resolvePaytmHost } from "./paytm-api";
 
 export interface PaytmConfig {
   mid: string;
@@ -15,6 +10,8 @@ export interface PaytmConfig {
   /** WEBSTAGING (staging) or DEFAULT (live), as shown in the Paytm dashboard. */
   website: string;
   mode: "test" | "live";
+  /** PAYTM_HOST: another Paytm host than the default for the mode (checked by resolvePaytmHost). */
+  host?: string;
   /** Tests only (test mode, outside production): a stand-in gateway's base URL. */
   testHost?: string;
 }
@@ -104,22 +101,30 @@ export class PaytmPaymentProvider implements PaymentProvider {
     // AES-128 needs a 16-byte key; say so plainly instead of failing inside the crypto library.
     if (Buffer.byteLength(cfg.merchantKey, "utf8") !== 16) throw new Error("PAYTM_MERCHANT_KEY must be the 16-character merchant key from the Paytm dashboard.");
     this.testMode = cfg.mode === "test";
-    this.host = cfg.mode === "test" && cfg.testHost ? cfg.testHost.replace(/\/+$/, "") : HOSTS[cfg.mode];
+    this.host = cfg.mode === "test" && cfg.testHost ? cfg.testHost.replace(/\/+$/, "") : resolvePaytmHost(cfg.mode, cfg.host);
   }
 
-  private async post(path: string, body: Record<string, unknown>): Promise<{ text: string; json: unknown }> {
-    const bodyJson = JSON.stringify(body);
-    const signature = await signPaytmBody(bodyJson, this.cfg.merchantKey);
-    const res = await fetch(`${this.host}${path}`, {
+  private async post(
+    path: string,
+    body: Record<string, unknown>,
+    query?: { mid: string; orderId: string },
+  ): Promise<{ text: string; json: unknown; describe: () => string }> {
+    const req = await paytmSignedRequest(this.host, path, body, this.cfg.merchantKey, query);
+    const res = await fetch(req.url, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: `{"body":${bodyJson},"head":{"signature":${JSON.stringify(signature)}}}`,
+      headers: PAYTM_REQUEST_HEADERS,
+      body: req.payload,
       signal: AbortSignal.timeout(15_000),
       cache: "no-store",
     });
     const text = await res.text();
-    if (!res.ok) throw new Error(`Paytm ${path.split("?")[0]} HTTP ${res.status}`);
-    return { text, json: JSON.parse(text) };
+    const describe = () => `${this.host}${path} → ${describePaytmResponse(res, text, this.cfg.mid, this.cfg.merchantKey)}`;
+    if (!res.ok) throw new Error(`Paytm ${path} failed: ${describe()}`);
+    try {
+      return { text, json: JSON.parse(text), describe };
+    } catch {
+      throw new Error(`Paytm ${path} did not answer JSON: ${describe()}`);
+    }
   }
 
   /** Warns (never logs the key or signature) when a response's signature does not check out; TLS to Paytm's host still vouches for it. */
@@ -143,15 +148,16 @@ export class PaytmPaymentProvider implements PaymentProvider {
       txnAmount: { value: paiseToPaytmAmount(input.amountPaise), currency: "INR" },
       userInfo: { custId: input.customer.id, email: input.customer.email, ...(phone.length === 10 ? { mobile: phone } : {}) },
     };
-    const query = `mid=${encodeURIComponent(this.cfg.mid)}&orderId=${encodeURIComponent(orderId)}`;
-    const { text, json } = await this.post(`/theia/api/v1/initiateTransaction?${query}`, body);
+    const query = { mid: this.cfg.mid, orderId };
+    const { text, json, describe } = await this.post("/theia/api/v1/initiateTransaction", body, query);
     const r = initiateResponse.parse(json);
     const info = r.body.resultInfo;
     if (info.resultStatus !== "S" || !r.body.txnToken) {
-      throw new Error(`Paytm initiateTransaction refused: ${info.resultCode ?? "?"} ${(info.resultMsg ?? "").slice(0, 120)}`);
+      // The whole answer (no secrets: MID masked, no key, no signatures), ready to send to Paytm support with the order ID.
+      throw new Error(`Paytm initiateTransaction refused ${info.resultCode ?? "?"} ${(info.resultMsg ?? "").slice(0, 120)} for orderId ${orderId} at ${new Date().toISOString()}: ${describe()}`);
     }
     this.checkResponseSignature("initiateTransaction", text, r.body, r.head?.signature);
-    const action = `${this.host}/theia/api/v1/showPaymentPage?${query}`;
+    const action = `${this.host}/theia/api/v1/showPaymentPage?mid=${encodeURIComponent(this.cfg.mid)}&orderId=${encodeURIComponent(orderId)}`;
     return { providerOrderId: orderId, checkoutUrl: action, form: { action, fields: { mid: this.cfg.mid, orderId, txnToken: r.body.txnToken } } };
   }
 
@@ -190,12 +196,12 @@ export class PaytmPaymentProvider implements PaymentProvider {
 
   /** Transaction Status API (v3): Paytm's own record of the order, fetched server to server. */
   async verifyPayment(orderId: string): Promise<PaymentResult | null> {
-    const { text, json } = await this.post("/v3/order/status", { mid: this.cfg.mid, orderId });
+    const { text, json, describe } = await this.post("/v3/order/status", { mid: this.cfg.mid, orderId });
     const r = statusResponse.parse(json);
     const b = r.body;
     const st = b.resultInfo.resultStatus.toUpperCase();
     // No transaction yet (member has not paid / never opened the page), or Paytm does not know the order.
-    if (b.resultInfo.resultCode === "501" && !b.txnId) throw new Error("Paytm status API: system error");
+    if (b.resultInfo.resultCode === "501" && !b.txnId) throw new Error(`Paytm status API: system error for orderId ${orderId}: ${describe()}`);
     if (st === "NO_RECORD_FOUND" || b.resultInfo.resultCode === "331" || b.resultInfo.resultCode === "334") return null;
     // Without a Paytm transaction ID nothing was attempted yet (an opened but unpaid order can read PENDING).
     if (!b.txnId) {

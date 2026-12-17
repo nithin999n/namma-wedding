@@ -52,6 +52,12 @@ const envSchema = z.object({
   /** "test" uses Paytm's staging servers (no money moves); "live" uses the production servers. */
   PAYTM_MODE: z.enum(["test", "live"]).default("test"),
   /**
+   * Optional: another Paytm host than the default (staging https://securestage.paytmpayments.com, live
+   * https://secure.paytmpayments.com), e.g. the older https://securegw-stage.paytm.in. Must be https on a Paytm
+   * domain and match PAYTM_MODE (a "stage" host only in test mode).
+   */
+  PAYTM_HOST: optionalString,
+  /**
    * Automated tests only: send Paytm test-mode API calls and the payment page to this host (the stand-in
    * gateway in tests/e2e/fake-paytm.mts) instead of Paytm's staging servers. Ignored in production and live mode.
    */
