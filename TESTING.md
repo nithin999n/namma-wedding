@@ -363,6 +363,20 @@ BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:ac
 
 They refuse to run against production.
 
+## Logout (real browser, production build)
+
+Every logout (member header, dashboard tile, admin header, **Settings → Log out of all devices**) ends with a full
+page load of the home page. If the API call fails or takes over 8 seconds, the browser falls back to a plain form post that
+clears the cookie and redirects home. Log out of all devices instead shows an error and keeps you signed in, so you can retry.
+
+```bash
+npm run build
+npx next start -p 3100
+BASE_URL=http://localhost:3100 npm run test:e2e:logout
+```
+
+It drives the installed Google Chrome through `playwright-core` (set `CHROME_PATH` for another Chrome/Chromium).
+
 ## Clean up after testing locally
 
 Delete the test data for the demo members in the database. **Never** run this on the live server with real members.

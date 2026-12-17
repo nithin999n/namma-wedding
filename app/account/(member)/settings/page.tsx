@@ -9,6 +9,7 @@ import {
   DeleteAccountForm,
   DownloadData,
   EmailSettingsForm,
+  LogoutAllDevices,
   ProfileVisibilityForm,
   SettingsCard,
 } from "@/components/settings/settings-forms";
@@ -24,6 +25,7 @@ const SECTIONS = [
   ["visibility", "Profile visibility"],
   ["password", "Password"],
   ["email", "Email address"],
+  ["devices", "Signed-in devices"],
   ["blocked", "Blocked members"],
   ["data", "Your data"],
   ["delete", "Delete account"],
@@ -61,6 +63,9 @@ async function Settings() {
         </SettingsCard>
         <SettingsCard id="email" title="Email address" intro="We send a code to the new address to confirm it. Your old address is told about the change.">
           <ChangeEmailForm currentEmail={account.email} />
+        </SettingsCard>
+        <SettingsCard id="devices" title="Signed-in devices" intro="Signed in on a phone or computer you no longer use? Log out everywhere at once, including here.">
+          <LogoutAllDevices />
         </SettingsCard>
         <SettingsCard id="blocked" title="Blocked members" intro="Members you blocked cannot see you or message you, and you do not see them.">
           <BlockedList initial={blocked} />

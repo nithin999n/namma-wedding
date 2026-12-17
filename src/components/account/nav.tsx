@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Suspense, useState } from "react";
 import {
   BellIcon,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { CountBadge, useMemberCounts } from "@/components/account/member-counts";
-import { apiPost } from "@/lib/api-client";
+import { logoutThisDevice } from "@/lib/logout";
 import { cn } from "@/lib/utils";
 
 /** Phone tab bar (five fits a 360px screen). Profile and Plans sit in the header instead. */
@@ -46,17 +46,15 @@ function isActive(pathname: string | null, href: string): boolean {
   return href === "/account" ? pathname === "/account" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Logs out on this device, then returns to the login page. */
+/** Logs out on this device, then loads the home page (see `logoutThisDevice`). Used by the member and admin headers. */
 export function useLogout() {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   return {
     pending,
     logout: async () => {
+      if (pending) return;
       setPending(true);
-      await apiPost("/auth/logout");
-      router.replace("/login");
-      router.refresh();
+      await logoutThisDevice(); // always navigates away, so `pending` is never reset
     },
   };
 }

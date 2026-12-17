@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/auth/password-input";
 import { FormField, fieldAria } from "@/components/auth/form-field";
 import { OtpField } from "@/components/auth/otp-field";
 import { apiPost, apiRequest } from "@/lib/api-client";
+import { logoutAllDevices } from "@/lib/logout";
 import { cn } from "@/lib/utils";
 import { EMAIL_SETTING_KEYS, EMAIL_SETTING_LABELS, type EmailSettingKey, type EmailSettings } from "@/lib/validation/account";
 import type { BlockedMember } from "@/server/services/block.service";
@@ -295,6 +296,33 @@ export function BlockedList({ initial }: { initial: BlockedMember[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// ─── Log out of all devices ──────────────────────────────────
+
+export function LogoutAllDevices() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setPending(true);
+    setError(null);
+    const res = await logoutAllDevices();
+    // On success the page is already loading the home page, so `pending` stays on.
+    if (!res.ok) {
+      setPending(false);
+      setError(res.message);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <Button type="button" variant="outline" onClick={() => void submit()} disabled={pending} className="h-11 rounded-full px-6">
+        {pending ? "Logging out…" : "Log out of all devices"}
+      </Button>
+      {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
+    </div>
   );
 }
 
