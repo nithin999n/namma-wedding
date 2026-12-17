@@ -2,9 +2,12 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
 
+/** Automated tests only: the stand-in Paytm gateway (tests/e2e/fake-paytm.mts), never in production builds. */
+const paytmTestHost = isDev && process.env.PAYTM_TEST_HOST ? ` ${new URL(process.env.PAYTM_TEST_HOST).origin}` : "";
+
 /**
  * Content Security Policy. Everything is served from our own origin (fonts are self-hosted by next/font,
- * member photos come from our API), so only PayU is allowed besides 'self', and only as a form target.
+ * member photos come from our API), so only PayU and Paytm are allowed besides 'self', and only as form targets.
  * Scripts keep 'unsafe-inline' because Next.js inlines its bootstrap scripts into prerendered (cached)
  * pages, where a per-request nonce is impossible; external scripts, plugins, framing and <base>
  * hijacking are still blocked. Dev additionally needs eval and a websocket for hot reload.
@@ -23,8 +26,8 @@ const csp = [
   "frame-ancestors 'self'",
   "object-src 'none'",
   "base-uri 'self'",
-  // The pay button POSTs a signed form to PayU, which redirects inside *.payu.in.
-  "form-action 'self' https://*.payu.in",
+  // The pay button POSTs a signed form to PayU (which redirects inside *.payu.in) or to Paytm's payment page.
+  `form-action 'self' https://*.payu.in https://securestage.paytmpayments.com https://secure.paytmpayments.com${paytmTestHost}`,
 ].join("; ");
 
 /** HSTS is added by nginx (HTTPS only); everything else is set here so it also applies on localhost. */

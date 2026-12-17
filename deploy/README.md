@@ -321,6 +321,49 @@ member closes the tab after paying, the webhook (or their next visit to the orde
 If Admin → Payments shows **"2 successful payments: check and refund extras"**, PayU took money twice
 for one order: refund the extra payment from the PayU dashboard (search by the PayU ID).
 
+## 15. Online payments with Paytm (only once the live keys arrive)
+
+Same rule as PayU: the site runs with `PAYMENT_PROVIDER="mock"` until Paytm activates the **live** account. Never set
+`PAYMENT_PROVIDER="paytm"` with `PAYTM_MODE="test"` on this server: test payments activate memberships for free.
+Only one gateway is active at a time (`PAYMENT_PROVIDER`); orders already paid through another one keep working.
+
+1. **Paytm dashboard → Developers → API keys** (live / production mode): copy the **MID** and the **Merchant Key**
+   (16 characters). The live *website name* is normally **DEFAULT** (shown next to the keys).
+2. **Webhook:** Paytm dashboard → **Developers → Webhooks** (or *Settings → Webhooks*) → **Payment Status** →
+   URL `https://nammawedding.com/api/v1/payments/webhook/paytm`. Paytm only calls port 443, so it must be the https
+   address. If the dashboard has no webhook option, ask Paytm support to enable the *Payment Status* webhook on that
+   URL. Do not add refund or other webhooks. The site checks the CHECKSUMHASH of every webhook and then asks
+   Paytm's Transaction Status API before it activates anything.
+3. Make sure Paytm adds **no convenience fee** for the customer (Dashboard → Settings → Payment / Convenience fee,
+   or ask Paytm). The site promises "Final price, no hidden charges".
+4. On the server: `sudo nano /var/www/nammawedding/shared/.env` and set
+   ```
+   PAYMENT_PROVIDER="paytm"
+   PAYTM_MID="<live MID>"
+   PAYTM_MERCHANT_KEY="<live merchant key>"
+   PAYTM_WEBSITE="DEFAULT"
+   PAYTM_MODE="live"
+   PAYTM_TEST_HOST=""
+   ALLOW_MOCK_PAYMENTS="false"
+   TEST_PRICE_RUPEES="1"
+   ```
+   then `sudo -iu nammawedding pm2 restart nammawedding --update-env`.
+5. **₹1 live test:** with `TEST_PRICE_RUPEES="1"` every order charges ₹1 (the admin dashboard shows a red
+   *Test price is on* warning). Buy a plan with a real UPI payment. Check: the receipt shows the *Paytm transaction
+   ID*, the "membership is active" email has the same ID, and Admin → Payments shows *Paytm*, `01 Txn Success` and
+   *Test price*. In `pm2 logs`, look for `[payments] paytm … signature did not verify` warnings (there should be none).
+   Then test a failure (close Paytm's page): *Payment not completed* and *Try again*.
+6. **Turn the test price off:** delete the `TEST_PRICE_RUPEES` line (or set it to `""`) and restart as in step 4.
+   The red warning on the admin dashboard disappears. Refund the ₹1 payments from the Paytm dashboard if you like.
+   Then delete the test membership from Admin → Members if it should not stay active.
+
+How it is protected: the merchant key never leaves the server and is never logged. The browser's return from
+Paytm (callback) and the webhook both need a valid CHECKSUMHASH, made with the merchant key, and a success
+only counts once Paytm's **Transaction Status API** confirms it server to server with the exact order amount.
+Each order can turn into a membership only once. If a member closes the tab after paying, the webhook (or their
+next visit to the order page) still activates it. A "success" webhook that Paytm's status API does not confirm
+yet stays open, so Paytm's retry is checked again.
+
 ## Troubleshooting
 
 **`npm ci` / `prisma generate` says `DATABASE_URL` is missing:** run
@@ -332,6 +375,7 @@ cannot read it; the script fixes the owner, or by hand:
 | Problem | Check |
 |---|---|
 | `502 Bad Gateway` | App not running: `sudo -iu nammawedding pm2 status` / `pm2 logs`. |
+| Checkout says "We could not reach the payment gateway" (Paytm) | `pm2 logs` shows `[payments] paytm could not start order … refused: <code> <message>`. Check `PAYTM_MID`, `PAYTM_MERCHANT_KEY`, `PAYTM_WEBSITE` and `PAYTM_MODE` belong together (live keys with `DEFAULT` and `live`). |
 | Certbot fails | DNS not pointing yet (`nslookup`), or port 80 closed in the Lightsail firewall. |
 | Site not loading at all | HTTPS 443 missing in the Lightsail firewall (step 4). |
 | OTP emails not arriving | `SMTP_PASS` must be a Gmail App password; see `pm2 logs` for SMTP errors. |

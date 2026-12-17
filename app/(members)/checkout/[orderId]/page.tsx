@@ -33,7 +33,7 @@ const METHOD_LABELS: Record<string, string> = {
 function Receipt({ o }: { o: OrderSummary }) {
   const rows: Array<[string, string]> = [
     ["Order ID", o.id],
-    ["Payment ID", o.paymentId ? `${o.paymentId} (${o.gatewayName})` : "—"],
+    [o.gatewayName === "Paytm" ? "Paytm transaction ID" : "Payment ID", o.paymentId ? `${o.paymentId} (${o.gatewayName})` : "—"],
     ...(o.paymentMethod ? ([["Paid by", METHOD_LABELS[o.paymentMethod] ?? o.paymentMethod]] as Array<[string, string]>) : []),
     ["Date", o.paidAt ? dateTime(o.paidAt) : dateTime(o.createdAt)],
     ["Member", `${o.member.name}${o.member.profileCode ? ` (${o.member.profileCode})` : ""}`],
@@ -70,6 +70,7 @@ function Receipt({ o }: { o: OrderSummary }) {
           <p className="text-xs text-muted-foreground">Amount paid</p>
           <p className="font-heading text-4xl font-semibold">{formatRupees(o.amountPaise)}</p>
           {o.testPayment ? <p className="mt-1 text-xs font-semibold text-primary">Test payment — no money charged</p> : null}
+          {o.testPrice ? <p className="mt-1 text-xs font-semibold text-primary">Test price (plan price {formatRupees(o.plan.pricePaise)})</p> : null}
         </div>
       </div>
       <dl className="divide-y text-sm">

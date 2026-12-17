@@ -16,11 +16,16 @@ then (PayU code, security headers, error pages, SEO, polish).
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | Gmail: `smtp.gmail.com`, `465`, the Gmail address, the app password | In production the site **cannot** register anyone without working SMTP (no console fallback). |
 | `STORAGE_DRIVER` | `local` | |
 | `UPLOAD_DIR` | `/var/lib/nammawedding/uploads` | Outside the code folder, so deploys never delete photos. |
-| `PAYMENT_PROVIDER` | `mock` | Keep `mock` until PayU sends **live** keys (then see README section 14). |
+| `PAYMENT_PROVIDER` | `mock` | Keep `mock` until PayU or Paytm sends **live** keys (then see README section 14 or 15). |
 | `ALLOW_MOCK_PAYMENTS` | `false` | Checkout then says "Online payments are opening soon". |
 | `PAYU_KEY` **new** | empty for now | Live key from the PayU dashboard, later. |
 | `PAYU_SALT` **new** | empty for now | Live salt, later. Never put it anywhere but this file. |
 | `PAYU_MODE` **new** | `live` | Only used once `PAYMENT_PROVIDER="payu"`. |
+| `PAYTM_MID` / `PAYTM_MERCHANT_KEY` **new** | empty for now | Live MID and merchant key from the Paytm dashboard, later (README section 15). Never put the key anywhere but this file. |
+| `PAYTM_WEBSITE` **new** | `DEFAULT` | The live website name. |
+| `PAYTM_MODE` **new** | `live` | Only used once `PAYMENT_PROVIDER="paytm"`. |
+| `PAYTM_TEST_HOST` **new** | empty | Automated tests only; ignored in production. |
+| `TEST_PRICE_RUPEES` **new** | empty | Set `"1"` only for the ₹1 live test (README section 15), then empty it again. |
 | `ADMIN_EMAIL` | the admin login | `ADMIN_PASSWORD` should already be deleted after the first seed. |
 | `SMS_ENABLED` **new** | `false` | Until DLT approval. Mobile numbers are saved at registration, not verified. |
 | `SMS_PROVIDER` **new** | `mock` | Switch to `msg91` together with `SMS_ENABLED="true"` (the site refuses to send with `mock` in production). |

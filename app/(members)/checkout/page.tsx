@@ -13,7 +13,7 @@ import { requireMemberPage } from "@/server/auth/page-guard";
 import { formatDuration, getActivePlans } from "@/server/services/plan.service";
 import { getActiveSubscription, getPurchaseEligibility } from "@/server/services/membership.service";
 import { previewPurchase } from "@/server/services/payment.service";
-import { isMockGateway, isTestGateway, paymentsEnabled } from "@/server/providers/payment";
+import { gatewayLabel, isMockGateway, isTestGateway, paymentsEnabled, testPricePaise } from "@/server/providers/payment";
 
 export const metadata: Metadata = { title: "Checkout" };
 
@@ -30,6 +30,9 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
     previewPurchase(auth.id, plan.code),
   ]);
   const open = paymentsEnabled();
+  // TEST_PRICE_RUPEES (testing only): the member is charged this instead of the plan price.
+  const charge = testPricePaise() ?? plan.pricePaise;
+  const gateway = gatewayLabel();
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -78,8 +81,13 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
         <div className="space-y-4 rounded-2xl border-2 border-gold/60 bg-card p-6">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-sm text-muted-foreground">Total to pay</span>
-            <span className="font-heading text-4xl font-semibold">{formatRupees(plan.pricePaise)}</span>
+            <span className="font-heading text-4xl font-semibold">{formatRupees(charge)}</span>
           </div>
+          {charge !== plan.pricePaise ? (
+            <p className="rounded-xl border border-dashed border-destructive/60 p-3 text-xs font-medium">
+              Test price: {formatRupees(charge)} is charged instead of {formatRupees(plan.pricePaise)} while the site is being tested.
+            </p>
+          ) : null}
           <p className="text-xs text-muted-foreground">Final price, no hidden charges.</p>
           {!eligibility.canPurchase ? (
             <PurchaseNotice />
@@ -92,12 +100,12 @@ async function Checkout({ searchParams }: { searchParams: PageProps<"/checkout">
                   <FlaskConicalIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                   {isMockGateway()
                     ? "Test mode: the next page simulates a payment. No money is charged."
-                    : "Test mode: PayU's test page opens. Pay with a PayU test card or test UPI ID. No money is charged."}
+                    : `Test mode: ${gateway}'s test page opens. Pay with a ${gateway} test card, UPI ID or wallet. No money is charged.`}
                 </p>
               ) : null}
-              <PayButton planCode={plan.code} label={`Pay ${formatRupees(plan.pricePaise)}`} />
+              <PayButton planCode={plan.code} label={`Pay ${formatRupees(charge)}`} />
               {!isMockGateway() ? (
-                <p className="text-center text-xs text-muted-foreground">You will pay securely on PayU (UPI, cards, net banking or wallets).</p>
+                <p className="text-center text-xs text-muted-foreground">You will pay securely on {gateway} (UPI, cards, net banking or wallets).</p>
               ) : null}
             </>
           )}

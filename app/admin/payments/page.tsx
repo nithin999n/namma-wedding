@@ -58,6 +58,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/payme
             <select id="provider" name="provider" defaultValue={f.provider ?? ""} className={`${field} w-full`}>
               <option value="">Any</option>
               <option value="payu">PayU</option>
+              <option value="paytm">Paytm</option>
               <option value="cashfree">Cashfree</option>
               <option value="mock">Test page (mock)</option>
             </select>
@@ -132,7 +133,7 @@ export default function AdminPaymentsPage(props: PageProps<"/admin/payments">) {
     <>
       <div>
         <h1 className="text-4xl font-semibold">Payments &amp; memberships</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Orders that reached a payment gateway. Test payments (mock page, PayU test mode) moved no money.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Orders that reached a payment gateway. Test payments (mock page, PayU or Paytm test mode) moved no money.</p>
       </div>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-muted" aria-hidden="true" />}>
         <Content searchParams={props.searchParams} />

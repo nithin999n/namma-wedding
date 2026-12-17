@@ -51,6 +51,7 @@ export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
               <td className={td}>
                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ORDER_TONE[r.orderStatus] ?? "bg-muted")}>{r.orderStatus}</span>
                 {r.isTest ? <span className="mt-1 block text-xs font-semibold text-primary">Test, no money</span> : null}
+                {r.testPrice ? <span className="mt-1 block text-xs font-semibold text-primary">Test price</span> : null}
               </td>
               <td className={cn(td, "text-xs")}>
                 <span className="block font-semibold">{r.gatewayName}</span>
@@ -73,7 +74,7 @@ export function PaymentsTable({ rows }: { rows: AdminPaymentRow[] }) {
                 ) : null}
                 {r.paymentId ? (
                   <span className="block text-foreground" title={`${r.gatewayName} transaction ID`}>
-                    {r.provider === "payu" ? "PayU ID " : "Txn "}
+                    {r.provider === "payu" ? "PayU ID " : r.provider === "paytm" ? "Paytm txn " : "Txn "}
                     {r.paymentId}
                   </span>
                 ) : null}

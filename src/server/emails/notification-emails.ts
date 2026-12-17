@@ -187,7 +187,7 @@ export function passwordChangedEmail(r: Recipient & { keptThisDevice?: boolean }
 
 /** Sent once a payment is verified and the membership is active. Prices are final; no tax lines. */
 export function membershipActivatedEmail(
-  r: Recipient & { planName: string; amount: string; endsOn: string; contactViewLimit: number; orderId: string; paymentId?: string | null },
+  r: Recipient & { planName: string; amount: string; endsOn: string; contactViewLimit: number; orderId: string; paymentId?: string | null; gatewayName?: string },
 ): EmailMessage {
   return build({
     recipient: r,
@@ -195,7 +195,7 @@ export function membershipActivatedEmail(
     paragraphs: [
       `Thank you! Your payment of ${r.amount} was received and your ${r.planName} membership is now active.`,
       `It is valid until ${r.endsOn} and includes ${r.contactViewLimit} contact views. You can now see complete profiles, view contact details and send interests.`,
-      `Order ID: ${r.orderId}${r.paymentId ? ` (payment ID ${r.paymentId})` : ""}. Please keep this for your records; we will ask for it if you contact us about this payment.`,
+      `Order ID: ${r.orderId}${r.paymentId ? ` (${r.gatewayName ? `${r.gatewayName} transaction ID` : "payment ID"} ${r.paymentId})` : ""}. Please keep this for your records; we will ask for it if you contact us about this payment.`,
     ],
     button: { label: "View receipt", path: `/checkout/${r.orderId}` },
   });

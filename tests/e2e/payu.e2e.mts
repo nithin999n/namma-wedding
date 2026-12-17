@@ -195,7 +195,7 @@ check("receipt shows the PayU payment ID that paid, and no GST", page1.includes(
 section("Admin");
 const admin = await login(process.env.ADMIN_EMAIL ?? "", process.env.ADMIN_PASSWORD ?? "");
 const adminRes = await fetch(`${BASE}/api/v1/admin/payments`, { headers: { cookie: admin } });
-const rows = ((await adminRes.json()) as { data: Array<Record<string, unknown>> }).data;
+const rows = ((await adminRes.json()) as { data: { items: Array<Record<string, unknown>> } }).data.items;
 const row1 = rows.find((r) => r.orderId === o1.orderId);
 check(
   "payments list shows PayU, the txnid, PayU's payment ID and status",

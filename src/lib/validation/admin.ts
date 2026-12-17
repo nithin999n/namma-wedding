@@ -18,7 +18,7 @@ export const paymentFilterSchema = z.object({
   from: date,
   to: date,
   status: optional(z.enum(["CREATED", "PAID", "FAILED", "EXPIRED"])),
-  provider: optional(z.enum(["mock", "payu", "cashfree"])),
+  provider: optional(z.enum(["mock", "payu", "paytm", "cashfree"])),
   /** "real" leaves out test-gateway payments; "test" shows only those. */
   mode: optional(z.enum(["real", "test"])),
   page,

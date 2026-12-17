@@ -101,6 +101,42 @@ Uses PayU's own test page; no money moves. Never do this on the live server.
    that other members and non-admins can't see the payments.
 9. Set `PAYMENT_PROVIDER="mock"` again when you are done.
 
+## 3c. Checkout with Paytm in test mode (local only)
+
+Uses Paytm's staging servers; no money moves. Never do this on the live server with test keys.
+
+1. In `.env` set `PAYMENT_PROVIDER="paytm"`, `PAYTM_MODE="test"`, `PAYTM_WEBSITE="WEBSTAGING"`, and `PAYTM_MID` /
+   `PAYTM_MERCHANT_KEY` from the Paytm dashboard (*Developers → API keys*, **test** mode). Optional:
+   `TEST_PRICE_RUPEES="1"` so every order charges ₹1 (checkout, receipt and Admin → Payments say *Test price*).
+   Restart `npm run dev`.
+2. Log in as a member, choose **Gold** and click **Pay**. The app calls Paytm's *Initiate Transaction* API and
+   your browser opens Paytm's staging payment page. If you see "We could not reach the payment gateway" instead,
+   the server log says what Paytm answered (`[payments] paytm could not start order …`).
+3. Pay with Paytm's staging test instruments:
+   - **Wallet:** mobile `7777777777`, password `Paytm12345`, OTP `489871`.
+   - **Card:** any Visa or Mastercard number, any future expiry, CVV `123`, OTP `489871`. You then pick
+     success or failure on Paytm's test bank page.
+   - **UPI:** collect request to `7777777777@paytm`, then approve or decline it in Paytm's UPI test app.
+   - **Net banking:** pick any bank, then success or failure on Paytm's test bank page.
+4. **Success:** you come back to **Payment successful** with the *Paytm transaction ID*, *Paid by* and no GST.
+   The "membership is active" email (printed in the terminal) shows the same Paytm transaction ID.
+5. **Failure:** you see **Payment did not go through** with the bank's reason and **Try again**.
+   **Closing Paytm's page** (Back / cancel): **Payment not completed** and **Try again**. No membership either way.
+6. **Pending** (Paytm still confirming): **Your bank is still confirming** with **Check again**. Pressing it asks
+   Paytm's Transaction Status API again and activates the membership once Paytm says it succeeded.
+7. Admin → **Payments**: filter *Gateway = Paytm*. Each order shows *Paytm*, the status with Paytm's code
+   (e.g. `01 Txn Success`, `141 User has not completed transaction`), the *Paytm txn* ID, *Test, no money* and
+   *Test price* when it applies. The CSV export has the same columns.
+8. Automated: `npm run test:e2e:paytm` (commands at the top of `tests/e2e/paytm.e2e.mts`). It runs the app against
+   a stand-in Paytm gateway that checks every signature with Paytm's official checksum library, and proves:
+   a callback or webhook only counts with a valid CHECKSUMHASH; a success only activates once the Transaction
+   Status API agrees (even from a correctly signed webhook); a wrong amount, even 1 paisa, never activates;
+   one order never activates twice; an unreachable status API makes the webhook answer 503 so Paytm retries;
+   the failed / cancelled / pending pages; receipt, email and admin show the Paytm transaction ID; other members
+   and non-admins see nothing; and, in a real Chrome, Pay → Paytm's page → receipt (and Fail → Try again).
+   `npm test` includes checksum unit tests against an independent implementation of Paytm's algorithm.
+9. Set `PAYMENT_PROVIDER="mock"` again (and empty `TEST_PRICE_RUPEES`) when you are done.
+
 ## 4. Paid member: full profile and contact views
 
 Logged in as test02, now Gold with 50 contact views.

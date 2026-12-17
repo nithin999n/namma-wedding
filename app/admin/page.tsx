@@ -11,6 +11,7 @@ import { ACCOUNT_STATUS, Tile, nf } from "@/components/admin/bits";
 import { SignupsChart } from "@/components/admin/signups-chart";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
+import { testPricePaise } from "@/server/providers/payment";
 import { getDashboardStats, listRecentMembers, signupsPerDay } from "@/server/services/admin.service";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -19,8 +20,16 @@ async function Dashboard() {
   await requireAdminPage();
   const [s, signups, members] = await Promise.all([getDashboardStats(), signupsPerDay(30), listRecentMembers(8)]);
 
+  const testPrice = testPricePaise();
+
   return (
     <>
+      {testPrice ? (
+        <p role="status" className="rounded-2xl border-2 border-dashed border-destructive/60 bg-destructive/5 p-4 text-sm font-medium">
+          Test price is on: every new order charges {formatRupees(testPrice)} instead of the plan price. Remove TEST_PRICE_RUPEES from the
+          server .env before real members pay.
+        </p>
+      ) : null}
       <Reveal className="relative overflow-hidden rounded-3xl bg-primary p-6 text-primary-foreground sm:p-10">
         <KasutiPattern className="absolute inset-0 h-full w-full text-gold opacity-[0.12]" />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
@@ -69,7 +78,7 @@ async function Dashboard() {
           ))}
         </RevealGroup>
         <p className="mt-3 text-xs text-muted-foreground">
-          Active: logged in during the last 30 days. Revenue leaves out test payments (mock gateway, PayU test mode).
+          Active: logged in during the last 30 days. Revenue leaves out test payments (mock gateway, PayU or Paytm test mode).
         </p>
       </section>
 

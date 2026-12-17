@@ -28,7 +28,8 @@ const envSchema = z.object({
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   /** Folder for uploaded photos with the local driver. Production: /var/lib/nammawedding/uploads (outside the code). */
   UPLOAD_DIR: z.string().min(1).default("./storage/uploads"),
-  PAYMENT_PROVIDER: z.enum(["mock", "payu", "cashfree"]).default("mock"),
+  /** "manual_upi" and "cashfree" are reserved names: not built yet, so online payments stay closed with them. */
+  PAYMENT_PROVIDER: z.enum(["mock", "payu", "paytm", "manual_upi", "cashfree"]).default("mock"),
   /**
    * Test gateways (the mock, or PayU with PAYU_MODE=test) give memberships away for free, so in production
    * they only work when this is "true" (for testing on the live server). Always allowed outside production.
@@ -42,6 +43,28 @@ const envSchema = z.object({
   PAYU_SALT: optionalString,
   /** "test" uses test.payu.in (no money moves); "live" uses secure.payu.in. */
   PAYU_MODE: z.enum(["test", "live"]).default("test"),
+
+  /** Paytm merchant ID and merchant key (Paytm dashboard → Developers → API keys). The key never leaves the server. */
+  PAYTM_MID: optionalString,
+  PAYTM_MERCHANT_KEY: optionalString,
+  /** Paytm "website" name: WEBSTAGING for test (staging) keys, DEFAULT for live keys. */
+  PAYTM_WEBSITE: optionalString,
+  /** "test" uses Paytm's staging servers (no money moves); "live" uses the production servers. */
+  PAYTM_MODE: z.enum(["test", "live"]).default("test"),
+  /**
+   * Automated tests only: send Paytm test-mode API calls and the payment page to this host (the stand-in
+   * gateway in tests/e2e/fake-paytm.mts) instead of Paytm's staging servers. Ignored in production and live mode.
+   */
+  PAYTM_TEST_HOST: optionalString,
+
+  /**
+   * Testing only: when set (e.g. "1"), every NEW order charges this many rupees instead of the plan price.
+   * Receipts and the admin list mark such orders "Test price". Leave empty before real members pay.
+   */
+  TEST_PRICE_RUPEES: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.coerce.number().int().min(1).max(100_000).optional(),
+  ),
 
   /**
    * SMS verification of mobile numbers. "false" until the DLT registration is approved: numbers are saved at

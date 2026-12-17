@@ -13,10 +13,10 @@ export const GET = route(async (req: NextRequest) => {
   const f = parseQuery(paymentFilterSchema, req.nextUrl.searchParams);
   const rows = await exportPaymentsForAdmin(f);
   const csv = toCsv(
-    ["Date (IST)", "Order ID", "Member email", "Profile ID", "Plan", "Amount (INR)", "Order status", "Payment status", "Gateway", "Test (no money)", "Gateway txn ID", "Payment ID", "Method", "Attempts"],
+    ["Date (IST)", "Order ID", "Member email", "Profile ID", "Plan", "Amount (INR)", "Order status", "Payment status", "Gateway", "Test (no money)", "Test price", "Gateway order ref", "Gateway payment / txn ID", "Gateway status", "Method", "Attempts"],
     rows.map((r) => [
       ist(r.createdAt), r.orderId, r.memberEmail, r.profileCode, r.planName, (r.amountPaise / 100).toFixed(2), r.orderStatus,
-      r.paymentStatus, r.gatewayName, r.isTest ? "yes" : "no", r.providerOrderId, r.paymentId, r.paymentMethod, r.attempts,
+      r.paymentStatus, r.gatewayName, r.isTest ? "yes" : "no", r.testPrice ? "yes" : "no", r.providerOrderId, r.paymentId, r.gatewayStatus, r.paymentMethod, r.attempts,
     ]),
   );
   return new Response(csv, {

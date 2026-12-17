@@ -7,7 +7,7 @@ import { formatRupees } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 import type { AuthUser } from "@/server/auth/session";
 import { assertCanPurchase, runningSubscriptionWhere } from "@/server/services/membership.service";
-import { getPaymentProvider, MockPaymentProvider, paymentsEnabled } from "@/server/providers/payment";
+import { getPaymentProvider, MockPaymentProvider, paymentsEnabled, testPricePaise } from "@/server/providers/payment";
 import type { CheckoutForm, PaymentResult } from "@/server/providers/payment";
 import { sendNotification } from "@/server/providers/email";
 import { membershipActivatedEmail } from "@/server/emails/notification-emails";
@@ -52,9 +52,11 @@ async function planTiming(tx: Tx, userId: string, planId: string, pricePaise: nu
   const running = await tx.subscription.findFirst({
     where: { userId, ...runningSubscriptionWhere(now) },
     orderBy: { endsAt: "asc" },
-    select: { id: true, planId: true, endsAt: true, plan: { select: { name: true } }, order: { select: { amountPaise: true } } },
+    select: { id: true, planId: true, endsAt: true, plan: { select: { name: true } }, order: { select: { amountPaise: true, planSnapshot: true } } },
   });
-  if (running && running.planId !== planId && pricePaise > running.order.amountPaise) {
+  // Plan prices, not the amount charged, so an order at a test price (TEST_PRICE_RUPEES) is compared fairly.
+  const runningPrice = running ? (snapshotSchema.safeParse(running.order.planSnapshot).data?.pricePaise ?? running.order.amountPaise) : 0;
+  if (running && running.planId !== planId && pricePaise > runningPrice) {
     return { mode: "UPGRADE", startsAt: now, replaces: { id: running.id, planName: running.plan.name, endsAt: running.endsAt } };
   }
   const last = await tx.subscription.findFirst({
@@ -87,6 +89,8 @@ export async function createOrderForPlan(
   if (!plan) throw new AppError(ErrorCode.NOT_FOUND, "This plan is not available.", 404);
 
   const provider = getPaymentProvider();
+  // TEST_PRICE_RUPEES (testing only) charges a small fixed amount instead of the plan price; the plan snapshot keeps the real price.
+  const amountPaise = testPricePaise() ?? plan.pricePaise;
   const snapshot: PlanSnapshot = {
     code: plan.code,
     name: plan.name,
@@ -98,7 +102,7 @@ export async function createOrderForPlan(
     data: {
       userId: user.id,
       planId: plan.id,
-      amountPaise: plan.pricePaise,
+      amountPaise,
       provider: provider.name,
       isTest: provider.testMode,
       planSnapshot: snapshot,
@@ -109,19 +113,26 @@ export async function createOrderForPlan(
     db.profile.findUnique({ where: { userId: user.id }, select: { firstName: true, lastName: true } }),
     db.user.findUnique({ where: { id: user.id }, select: { phone: true } }),
   ]);
-  const created = await provider.createOrder({
-    orderId: order.id,
-    amountPaise: plan.pricePaise,
-    productInfo: `Nammawedding ${plan.name} membership`,
-    customer: {
-      id: user.id,
-      email: user.email,
-      name: profile ? `${profile.firstName} ${profile.lastName}` : "Member",
-      phone: contact?.phone ?? null,
-    },
-    returnUrl: `${siteUrl()}/checkout/${order.id}`,
-    callbackUrl: `${siteUrl()}/api/v1/payments/return/${provider.name}`,
-  });
+  let created: Awaited<ReturnType<typeof provider.createOrder>>;
+  try {
+    created = await provider.createOrder({
+      orderId: order.id,
+      amountPaise,
+      productInfo: `Nammawedding ${plan.name} membership`,
+      customer: {
+        id: user.id,
+        email: user.email,
+        name: profile ? `${profile.firstName} ${profile.lastName}` : "Member",
+        phone: contact?.phone ?? null,
+      },
+      returnUrl: `${siteUrl()}/checkout/${order.id}`,
+      callbackUrl: `${siteUrl()}/api/v1/payments/return/${provider.name}`,
+    });
+  } catch (err) {
+    // Paytm's Initiate Transaction is a network call; the order stays unused (no gateway reference).
+    console.error(`[payments] ${provider.name} could not start order ${order.id}:`, err instanceof Error ? err.message : err);
+    throw new AppError(ErrorCode.PAYMENTS_UNAVAILABLE, "We could not reach the payment gateway. Please try again in a minute.", 503);
+  }
   await db.order.update({ where: { id: order.id }, data: { providerOrderId: created.providerOrderId } });
   return { orderId: order.id, checkoutUrl: created.checkoutUrl, form: created.form ?? null };
 }
@@ -189,7 +200,7 @@ export async function applyPaymentResult(provider: string, result: PaymentResult
 
     const snap = snapshotSchema.parse(order.planSnapshot);
     const now = new Date();
-    const timing = await planTiming(tx, order.userId, order.planId, order.amountPaise, now);
+    const timing = await planTiming(tx, order.userId, order.planId, snap.pricePaise, now);
     const endsAt = new Date(timing.startsAt.getTime() + snap.durationDays * DAY_MS);
     if (timing.mode === "UPGRADE" && timing.replaces) {
       // The running plan ends now; renewals already bought move to after the new plan.
@@ -230,6 +241,7 @@ async function notifyActivated(orderId: string): Promise<void> {
       id: true,
       amountPaise: true,
       planSnapshot: true,
+      provider: true,
       user: { select: { email: true, profile: { select: { firstName: true } } } },
       subscription: { select: { endsAt: true, contactViewLimit: true } },
       payments: { where: { status: "SUCCESS" }, orderBy: { createdAt: "desc" }, take: 1, select: { providerPaymentId: true } },
@@ -246,6 +258,7 @@ async function notifyActivated(orderId: string): Promise<void> {
       contactViewLimit: o.subscription?.contactViewLimit ?? snap.contactViewLimit,
       orderId: o.id,
       paymentId: o.payments[0]?.providerPaymentId ?? null,
+      gatewayName: GATEWAY_NAMES[o.provider] ?? o.provider,
     }),
   );
 }
@@ -279,11 +292,27 @@ export async function processWebhook(providerName: string, rawBody: string, head
     });
     if (seen?.processedAt) return { duplicate: true };
   }
-  const outcome = await applyPaymentResult(provider.name, event.result);
-  await db.webhookEvent.update({
-    where: { provider_eventId: { provider: provider.name, eventId: event.eventId } },
-    data: { processedAt: new Date() },
-  });
+  let result: PaymentResult | null = event.result;
+  let settled = true;
+  if (provider.confirmWebhookSuccess && result.status === "SUCCESS") {
+    // Paytm: a signed "success" webhook still needs the Transaction Status API to agree before anything is granted.
+    // If Paytm cannot be reached, the event stays unprocessed (503) so a retried delivery is handled again.
+    try {
+      result = await provider.verifyPayment(result.providerOrderId);
+    } catch (err) {
+      console.error(`[payments] ${provider.name} status check for a webhook failed:`, err instanceof Error ? err.message : err);
+      throw new AppError(ErrorCode.PAYMENTS_UNAVAILABLE, "Could not confirm the payment with the gateway.", 503);
+    }
+    // Not confirmed yet: keep the event open, so a repeat of this webhook is checked again instead of skipped.
+    settled = result?.status === "SUCCESS";
+  }
+  const outcome = result ? await applyPaymentResult(provider.name, result) : "RECORDED";
+  if (settled) {
+    await db.webhookEvent.update({
+      where: { provider_eventId: { provider: provider.name, eventId: event.eventId } },
+      data: { processedAt: new Date() },
+    });
+  }
   return { duplicate: false, outcome };
 }
 
@@ -382,6 +411,8 @@ export interface OrderSummary {
   testPayment: boolean;
   /** "PayU" etc., for the receipt. */
   gatewayName: string;
+  /** Charged a test price (TEST_PRICE_RUPEES) instead of the plan price. */
+  testPrice: boolean;
   /** The latest attempt on an unpaid order: whether the member cancelled, and the bank's message. */
   lastAttempt: { status: "SUCCESS" | "FAILED" | "PENDING" | "REFUNDED"; cancelled: boolean; message: string | null } | null;
 }
@@ -391,18 +422,45 @@ function paidBy<P extends { status: string; amountPaise: number }>(payments: P[]
   return payments.findLast((p) => p.status === "SUCCESS" && p.amountPaise === orderAmountPaise);
 }
 
-export const GATEWAY_NAMES: Record<string, string> = { mock: "Test gateway", payu: "PayU", cashfree: "Cashfree" };
+export const GATEWAY_NAMES: Record<string, string> = { mock: "Test gateway", payu: "PayU", paytm: "Paytm", cashfree: "Cashfree" };
 
-const auditSchema = z.object({ unmappedstatus: z.string().optional(), error_Message: z.string().optional(), field9: z.string().optional() }).loose();
+/** PayU (unmappedstatus, error_Message, field9) and Paytm (RESPCODE, RESPMSG) audit fields. */
+const auditSchema = z
+  .object({
+    unmappedstatus: z.string().optional(),
+    error_Message: z.string().optional(),
+    field9: z.string().optional(),
+    RESPCODE: z.string().optional(),
+    RESPMSG: z.string().optional(),
+  })
+  .loose();
+
+/** Paytm response code for "the member left the payment page without completing it". */
+const PAYTM_CANCELLED = new Set(["141"]);
 
 /** The bank's reason for a failure, when it says something more useful than "no error". */
 function attemptInfo(p: { status: NonNullable<OrderSummary["lastAttempt"]>["status"]; rawResponse: unknown }): NonNullable<OrderSummary["lastAttempt"]> {
   const raw = auditSchema.safeParse(p.rawResponse).data;
   const unmapped = (raw?.unmappedstatus ?? "").toLowerCase();
-  const msg = (raw?.error_Message || raw?.field9 || "").trim();
-  const useful = msg && !/^(no error|transaction (is |completed )?successful(ly)?)\.?$/i.test(msg) ? msg.slice(0, 160) : null;
-  return { status: p.status, cancelled: unmapped === "usercancelled" || unmapped === "dropped", message: useful };
+  const msg = (raw?.error_Message || raw?.field9 || raw?.RESPMSG || "").trim();
+  const useful = msg && !/^(no error|txn success|transaction (is |completed )?successful(ly)?)\.?$/i.test(msg) ? msg.slice(0, 160) : null;
+  const cancelled = unmapped === "usercancelled" || unmapped === "dropped" || PAYTM_CANCELLED.has(raw?.RESPCODE ?? "");
+  return { status: p.status, cancelled, message: useful };
 }
+
+/** The gateway's own detailed status for the admin list: PayU's unmappedstatus, or Paytm's code and message. */
+function gatewayStatusOf(rawResponse: unknown): string | null {
+  const raw = auditSchema.safeParse(rawResponse).data;
+  if (raw?.unmappedstatus) return raw.unmappedstatus;
+  if (raw?.RESPCODE) return `${raw.RESPCODE}${raw.RESPMSG ? ` ${raw.RESPMSG}` : ""}`.slice(0, 80);
+  return null;
+}
+
+/** True when the order was charged less than its plan's price because TEST_PRICE_RUPEES was set. */
+const chargedTestPrice = (amountPaise: number, planSnapshot: unknown): boolean => {
+  const price = snapshotSchema.safeParse(planSnapshot).data?.pricePaise;
+  return price !== undefined && price !== amountPaise;
+};
 
 /**
  * One of the member's own orders (receipt / status page). An order still waiting for payment is
@@ -444,6 +502,7 @@ export async function getOrderForMember(userId: string, orderId: string): Promis
     member: { name: p ? `${p.firstName} ${p.lastName}` : o.user.email, email: o.user.email, profileCode: p?.profileCode ?? null },
     testPayment: o.isTest,
     gatewayName: GATEWAY_NAMES[o.provider] ?? o.provider,
+    testPrice: chargedTestPrice(o.amountPaise, o.planSnapshot),
     lastAttempt: o.payments[0] ? attemptInfo(o.payments[0]) : null,
   };
 }
@@ -472,8 +531,10 @@ export interface AdminPaymentRow {
   gatewayName: string;
   isTest: boolean;
   paymentMethod: string | null;
-  /** The gateway's detailed status, e.g. PayU's unmappedstatus ("captured", "userCancelled"). */
+  /** The gateway's detailed status, e.g. PayU's unmappedstatus ("captured", "userCancelled") or Paytm's "01 Txn Success". */
   gatewayStatus: string | null;
+  /** Charged a test price (TEST_PRICE_RUPEES) instead of the plan price. */
+  testPrice: boolean;
   attempts: number;
   /** More than one means money was taken more than once for one order (or a wrong amount): check and refund extras. */
   successfulPayments: number;
@@ -565,7 +626,8 @@ async function paymentRows(where: Prisma.OrderWhereInput, skip: number, take: nu
     gatewayName: GATEWAY_NAMES[r.provider] ?? r.provider,
     isTest: r.isTest,
     paymentMethod: shown(r)?.method ?? null,
-    gatewayStatus: auditSchema.safeParse(shown(r)?.rawResponse).data?.unmappedstatus ?? null,
+    gatewayStatus: gatewayStatusOf(shown(r)?.rawResponse),
+    testPrice: chargedTestPrice(r.amountPaise, r.planSnapshot),
     attempts: r.payments.length,
     successfulPayments: r.payments.filter((p) => p.status === "SUCCESS").length,
   }));

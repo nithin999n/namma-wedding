@@ -1,6 +1,6 @@
-/** Gateway-neutral payment types. Every gateway (mock, PayU, Cashfree later) implements the same interface. */
+/** Gateway-neutral payment types. Every gateway (mock, PayU, Paytm, Cashfree later) implements the same interface. */
 
-export type ProviderName = "mock" | "payu" | "cashfree";
+export type ProviderName = "mock" | "payu" | "paytm" | "cashfree";
 
 export interface CreateOrderInput {
   /** Our Order.id; gateways echo it back. */
@@ -11,11 +11,11 @@ export interface CreateOrderInput {
   customer: { id: string; email: string; name: string; phone: string | null };
   /** Absolute URL of our order page (receipt / "try again"). */
   returnUrl: string;
-  /** Absolute URL the gateway POSTs the result back to through the member's browser (PayU surl/furl). */
+  /** Absolute URL the gateway POSTs the result back to through the member's browser (PayU surl/furl, Paytm callbackUrl). */
   callbackUrl: string;
 }
 
-/** A form the browser must POST to reach the gateway's hosted checkout (PayU). */
+/** A form the browser must POST to reach the gateway's hosted checkout (PayU, Paytm). */
 export interface CheckoutForm {
   action: string;
   fields: Record<string, string>;
@@ -59,6 +59,11 @@ export interface PaymentProvider {
   readonly name: ProviderName;
   /** True when no real money moves (the mock, or a gateway's sandbox). */
   readonly testMode: boolean;
+  /**
+   * When true, a successful payment reported by a webhook is never applied as it stands: the service asks
+   * the gateway's status API (verifyPayment) first and applies that answer instead (Paytm).
+   */
+  readonly confirmWebhookSuccess?: boolean;
   createOrder(input: CreateOrderInput): Promise<CreatedOrder>;
   /** Asks the gateway for the latest payment on an order; null if the member has not paid yet. */
   verifyPayment(providerOrderId: string): Promise<PaymentResult | null>;
