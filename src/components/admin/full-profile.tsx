@@ -25,16 +25,17 @@ function Group({ title, rows }: { title: string; rows: ReadonlyArray<readonly [s
   );
 }
 
-/** Everything the member filled in. Admin area only; opening it is recorded in the action log. */
-export function FullProfile({ p }: { p: MyProfile }) {
+/** Everything the member filled in. Admin area only; opening it is recorded in the action log. `narrow`: one column. */
+export function FullProfile({ p, title = "Full details", narrow = false }: { p: MyProfile; title?: string; narrow?: boolean }) {
   const w = p.partner;
+  const id = `full-${p.profileCode}`;
   return (
-    <section aria-labelledby="full-title" className="space-y-4">
+    <section aria-labelledby={id} className="space-y-4">
       <div>
-        <h2 id="full-title" className="text-2xl font-semibold">Full details</h2>
+        <h2 id={id} className="text-2xl font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">Everything this member filled in. Private: every opening of this page is recorded in the action log.</p>
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={narrow ? "grid gap-4" : "grid gap-6 lg:grid-cols-2"}>
         <Group
           title="Basic"
           rows={[

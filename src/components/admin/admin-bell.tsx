@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BadgeIndianRupeeIcon, BellIcon, CircleAlertIcon, EyeOffIcon, FlagIcon, HeartHandshakeIcon, MonitorSmartphoneIcon, UserPlusIcon, type LucideIcon,
+  BadgeIndianRupeeIcon, BellIcon, BookHeartIcon, CircleAlertIcon, EyeOffIcon, FlagIcon, GemIcon, HeartHandshakeIcon, MonitorSmartphoneIcon, UserPlusIcon, type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,9 @@ const ICONS: Partial<Record<NotificationItem["type"], LucideIcon>> = {
   ADMIN_PAYMENT: BadgeIndianRupeeIcon,
   ADMIN_PAYMENT_FAILED: CircleAlertIcon,
   ADMIN_NEW_DEVICE: MonitorSmartphoneIcon,
+  ADMIN_NEW_MATCH: HeartHandshakeIcon,
+  ADMIN_ENGAGED: GemIcon,
+  ADMIN_STORY: BookHeartIcon,
 };
 const URGENT: string[] = ["ADMIN_REPORT", "ADMIN_AUTO_HIDDEN"];
 

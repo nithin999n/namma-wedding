@@ -7,7 +7,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { MenuIcon, XIcon } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
-import { siteFlags } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -15,7 +14,6 @@ const NAV = [
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#why-us", label: "Why us" },
   { href: "/plans", label: "Plans" },
-  ...(siteFlags.showSuccessStories ? [{ href: "/#stories", label: "Stories" }] : []),
   { href: "/#faq", label: "FAQ" },
 ];
 

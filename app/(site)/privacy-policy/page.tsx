@@ -60,10 +60,15 @@ export default function PrivacyPolicyPage() {
         <li><strong>Logged-in paid members</strong> can see your complete profile, and your phone number and email within the contact limit of their plan.</li>
         <li>
           <strong>Authorised staff of {site.name}</strong> can access member data for safety and support: your profile,
-          all your photos (also private ones and ones we removed), contact details, membership and payments, reports
-          and login history. Staff log in with a second security step, and each time they open a member&apos;s details
-          it is recorded. They never see your password or one-time codes, and they cannot read your private chats: only
+          all your photos (also private ones and ones we removed), contact details, membership and payments, reports,
+          login history, and your matches (accepted interests, when they were sent and accepted, and whether a chat was started). Staff log in with a second security step, and each time they open a member&apos;s details
+          or a match it is recorded. They never see your password or one-time codes, and they cannot read your private chats: only
           a message that a member reports to us.
+        </li>
+        <li>
+          <strong>Success stories:</strong> if you and your match share your story, we publish the text, the photo, your
+          first names and cities on our website only when you have both agreed to it and our team has approved it. Either
+          of you can withdraw at any time, which removes the story from the website and deletes it.
         </li>
         <li>Only published profiles appear in search or in the public preview; profiles our team hides or blocks do not. Your email and phone number are never shown on public pages.</li>
       </ul>

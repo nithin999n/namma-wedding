@@ -1,3 +1,4 @@
+import { runMatchSummary } from "@/server/services/admin-matches.service";
 import { runHousekeeping } from "@/server/services/housekeeping.service";
 import { runMembershipJobs } from "@/server/services/membership-jobs.service";
 
@@ -18,6 +19,7 @@ async function tick(): Promise<void> {
   } catch (err) {
     console.error("[jobs] membership job failed:", err instanceof Error ? err.message : err);
   }
+  await runMatchSummary().catch((err: unknown) => console.error("[jobs] match summary failed:", err instanceof Error ? err.message : err));
   await runHousekeeping().catch((err: unknown) => console.error("[jobs] housekeeping failed:", err instanceof Error ? err.message : err));
 }
 

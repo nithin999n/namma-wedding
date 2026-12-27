@@ -20,6 +20,8 @@ export interface TeamNotification {
   dedupeKey?: string;
   /** Only super admins and this admin (new-device logins). */
   superAdminsAnd?: string;
+  /** Only super admins. */
+  superAdminsOnly?: boolean;
 }
 
 /** Tells the team. Never throws: a notification problem must not break the member's action that caused it. */
@@ -28,7 +30,7 @@ export async function notifyTeam(n: TeamNotification): Promise<void> {
     const team = await db.user.findMany({
       where: {
         status: "ACTIVE",
-        ...(n.superAdminsAnd ? { OR: [{ role: "SUPER_ADMIN" }, { id: n.superAdminsAnd }] } : { role: { in: [...ADMIN_ROLES] } }),
+        ...(n.superAdminsOnly ? { role: "SUPER_ADMIN" as const } : n.superAdminsAnd ? { OR: [{ role: "SUPER_ADMIN" }, { id: n.superAdminsAnd }] } : { role: { in: [...ADMIN_ROLES] } }),
         ...(n.dedupeKey ? { notifications: { none: { dedupeKey: n.dedupeKey } } } : {}),
       },
       select: { id: true },

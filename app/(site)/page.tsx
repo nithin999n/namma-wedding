@@ -11,7 +11,7 @@ import { Faq } from "@/components/landing/faq";
 import { FAQS } from "@/components/landing/faq-data";
 import { ClosingCta } from "@/components/landing/cta";
 import { JsonLd } from "@/components/site/json-ld";
-import { business, site, siteFlags, siteUrl, telHref } from "@/lib/site";
+import { business, site, siteUrl, telHref } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { absolute: "Nammawedding — Kannada Matrimony | Karnataka's Trusted Matrimony Site" },
@@ -72,7 +72,10 @@ export default function HomePage() {
       </Suspense>
       <HowItWorks />
       <WhyUs />
-      {siteFlags.showSuccessStories ? <Stories /> : null}
+      {/* Only real stories, once couples share them. */}
+      <Suspense fallback={null}>
+        <Stories />
+      </Suspense>
       <PlansSection>
         <Suspense fallback={<PlanGridSkeleton />}>
           <PlanGrid />

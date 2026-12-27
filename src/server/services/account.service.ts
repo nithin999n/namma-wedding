@@ -1,4 +1,5 @@
 import "server-only";
+import { endMatchesOf } from "@/server/services/match.service";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
@@ -130,7 +131,7 @@ export async function exportMyData(user: AuthUser): Promise<Record<string, unkno
     },
   });
   const who = { select: { profile: { select: { profileCode: true, firstName: true } } } } as const;
-  const [interestsSent, interestsReceived, conversations, orders, subscriptions, contactViews, visitsMade, blocks, reports, notifications] =
+  const [interestsSent, interestsReceived, conversations, orders, subscriptions, contactViews, visitsMade, blocks, reports, notifications, matches] =
     await Promise.all([
       db.interest.findMany({ where: { senderId: user.id }, select: { status: true, message: true, createdAt: true, respondedAt: true, receiver: who } }),
       db.interest.findMany({ where: { receiverId: user.id }, select: { status: true, message: true, createdAt: true, respondedAt: true, sender: who } }),
@@ -154,6 +155,10 @@ export async function exportMyData(user: AuthUser): Promise<Record<string, unkno
       db.userBlock.findMany({ where: { blockerId: user.id }, select: { createdAt: true, blocked: who } }),
       db.report.findMany({ where: { reporterId: user.id }, select: { reason: true, details: true, status: true, createdAt: true, reported: who } }),
       db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 500, select: { type: true, title: true, createdAt: true, readAt: true } }),
+      db.memberMatch.findMany({
+        where: { OR: [{ senderId: user.id }, { receiverId: user.id }] },
+        select: { senderId: true, acceptedAt: true, senderConfirmedAt: true, receiverConfirmedAt: true, sender: who, receiver: who, story: { select: { body: true, status: true, senderConsentAt: true, receiverConsentAt: true, createdAt: true } } },
+      }),
     ]);
   const member = (x: { profile: { profileCode: string; firstName: string } | null }) =>
     x.profile ? `${x.profile.firstName} (${x.profile.profileCode})` : "A deleted member";
@@ -181,6 +186,15 @@ export async function exportMyData(user: AuthUser): Promise<Record<string, unkno
       sent: interestsSent.map((i) => ({ to: member(i.receiver), status: i.status, message: i.message, sentAt: iso(i.createdAt), repliedAt: iso(i.respondedAt) })),
       received: interestsReceived.map((i) => ({ from: member(i.sender), status: i.status, message: i.message, receivedAt: iso(i.createdAt), repliedAt: iso(i.respondedAt) })),
     },
+    matches: matches.map((m) => {
+      const iSent = m.senderId === user.id;
+      return {
+        with: member(iSent ? m.receiver : m.sender),
+        since: iso(m.acceptedAt),
+        iSaidGettingMarriedAt: iso(iSent ? m.senderConfirmedAt : m.receiverConfirmedAt),
+        successStory: m.story ? { text: m.story.body, status: m.story.status, writtenAt: iso(m.story.createdAt), iAgreedToPublishAt: iso(iSent ? m.story.senderConsentAt : m.story.receiverConsentAt) } : null,
+      };
+    }),
     conversations: conversations.map((c) => {
       const other = c.userAId === user.id ? c.userB : c.userA;
       return {
@@ -266,6 +280,9 @@ export async function deleteMyAccount(user: AuthUser, password: string): Promise
     db.otp.deleteMany({ where: { userId: u.id } }),
     db.loginEvent.deleteMany({ where: { userId: u.id } }),
     db.adminNote.deleteMany({ where: { userId: u.id } }),
+    db.matchNote.deleteMany({ where: { match: { OR: [{ senderId: u.id }, { receiverId: u.id }] } } }),
+    // The history names members ("Kavya (NW123456) said…"); status changes stay.
+    db.matchEvent.deleteMany({ where: { toStatus: null, match: { OR: [{ senderId: u.id }, { receiverId: u.id }] } } }),
     // Interests waiting for them are closed; nobody can reply to a deleted member.
     db.interest.updateMany({ where: { OR: [{ senderId: u.id }, { receiverId: u.id }], status: "PENDING" }, data: { status: "WITHDRAWN" } }),
     db.subscription.updateMany({ where: { userId: u.id, status: "ACTIVE" }, data: { status: "CANCELLED" } }),
@@ -273,6 +290,7 @@ export async function deleteMyAccount(user: AuthUser, password: string): Promise
     db.report.updateMany({ where: { reportedId: u.id, status: "OPEN" }, data: { status: "RESOLVED", adminNote: "Account deleted by the member", resolvedAt: now } }),
   ]);
   if (p) await removeAllPhotos(p.id);
+  await endMatchesOf(u.id);
   revalidateShowcase();
   sendNotification(accountSelfDeletedEmail({ to: u.email, name: p?.firstName ?? "there" }));
 }

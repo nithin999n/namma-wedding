@@ -221,6 +221,7 @@ async function ProfileBody({ params }: { params: PageProps<"/profile/[profileId]
           isPaid={view.viewer.isPaid}
           profileLive={view.viewer.profileLive}
           chat={view.chat}
+          match={view.match}
         />
         <div className="flex flex-wrap items-start gap-x-2">
           <ReportProfile profileCode={card.profileCode} name={card.firstName} />

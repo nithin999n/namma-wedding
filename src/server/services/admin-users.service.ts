@@ -5,6 +5,7 @@ import { ErrorCode } from "@/lib/api-types";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { istDayStart } from "@/lib/time";
 import type { MemberTab, UserSearch } from "@/lib/validation/admin";
+import { endMatchesOf } from "@/server/services/match.service";
 import { fileKey } from "@/server/services/photo.service";
 import { getStorage } from "@/server/providers/storage";
 import { profileCompleteness } from "@/server/services/profile.service";
@@ -69,7 +70,7 @@ const rowSelect = {
   },
 } satisfies Prisma.UserSelect;
 
-type PlanNow = NonNullable<AdminUserRow["plan"]>;
+export type PlanNow = NonNullable<AdminUserRow["plan"]>;
 
 function toRow(r: Prisma.UserGetPayload<{ select: typeof rowSelect }>, plans: Map<string, PlanNow>): AdminUserRow {
   const plan = plans.get(r.id) ?? null;
@@ -118,7 +119,7 @@ function searchWhere(q: string): Prisma.UserWhereInput {
 }
 
 /** Each member's running plan, or else the last one that ended. Renewals that have not started yet are left out. */
-async function plansFor(ids: string[], now = new Date()): Promise<Map<string, PlanNow>> {
+export async function plansFor(ids: string[], now = new Date()): Promise<Map<string, PlanNow>> {
   const out = new Map<string, PlanNow>();
   if (!ids.length) return out;
   const subs = await db.subscription.findMany({
@@ -444,6 +445,7 @@ export async function softDeleteUser(params: { adminId: string; userId: string; 
       detail: `Email at deletion: ${u.email}${u.phone ? ` · phone ${u.phone}` : ""}${reason ? ` · reason: ${reason}` : ""}`,
     }),
   ]);
+  await endMatchesOf(u.id);
   revalidateShowcase();
   sendNotification(accountDeletedEmail({ to: u.email, name: u.profile?.firstName ?? "there" }));
 }

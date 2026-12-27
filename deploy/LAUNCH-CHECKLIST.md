@@ -57,6 +57,7 @@ rolls back by itself if the new version does not answer.
 | `20261215120000_showcase_phone_admin_log` | Public preview settings on `Profile` (off for everyone), `User.isDemo` (set for `@example.test` accounts), `User.phoneVerifiedAt`, a unique index on `User.phone`, and the `AdminAction` log table. **If two accounts share a phone number**, the newer account's number is cleared first (the oldest keeps it); check with the query below before deploying. |
 | `20261227120000_super_admin_role` | Adds the `SUPER_ADMIN` role and makes every existing admin a super admin. After this, rolling the code back to an older release stops those logins working (older code does not know the role) until you deploy forward again. |
 | `20261227180000_admin_two_factor_and_panel` | Admin authenticator (sessions, secrets, backup codes, known devices), login history, private notes, new bell entries; keeps the admin's email on each `AdminAction`. Every admin is logged out by this release and sets up the authenticator at the next login. |
+| `20261227200000_matches_and_stories` | Matches (one per accepted interest), their status history and notes, and success stories. Interests that were already accepted become matches; those where a member blocked the other or deleted the account are marked as ended. Nobody is notified about these old matches. |
 
 Earlier migrations (`init`, `plan_badge_and_feature_flags`, `profile_consent`) should already be applied.
 All of them use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as

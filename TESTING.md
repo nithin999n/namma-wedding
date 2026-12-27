@@ -246,6 +246,33 @@ There is no way to change or delete entries in the panel.
    and **PayU ID** (PayU's transaction ID, the "mihpayid"). Our order ID is also PayU's *txnid*.
 5. The admin opening /search, /matches or a profile is sent back to /admin.
 
+## 7b. Matches (accepted interests)
+
+You need two members, one with a paid plan (it can send interests), and an admin.
+
+1. The paid member sends an interest, the other **accepts** it. The admin's bell shows *New match: Name (NW…) and
+   Name (NW…)*; tapping it opens the match. No email per match: one summary a day after 9 am (IST), only on days
+   with new matches. To send it now: `POST /api/v1/admin/jobs/match-summary` as an admin.
+2. **/admin/matches:** both members side by side, who sent the interest, both dates and the status. Search by name or
+   profile ID; filter by status (also *Ended*), city, religion and date. **Download (CSV)** is for super admins, with a
+   fresh authenticator code.
+3. **Open a match:** contact details, photos, full details, timeline (chat started yes/no, last active) and private notes.
+   Chat messages are never shown. Each opening is in the **Action log** as *Viewed match details*.
+4. **Change the status** with a comment. *Status history* shows who, when, from and to.
+5. **"We're getting married!"** Both members see it on **Account → Interests** and on each other's profile. One presses it:
+   the other is asked to confirm (and the first can take it back). When both have confirmed, the status is **Engaged**, super
+   admins get a bell entry, and each member can hide their **own** profile from search.
+6. **Success story** (after that): write a text, add a photo, and see that the consent box is **not ticked**. Save without it:
+   the story is not published. Both members tick their own box, then the admin gets *A success story is ready to review* and
+   approves it on the match page. It appears on the home page with first names and cities.
+7. **Edit** the story: it leaves the home page and needs both members and an admin again. **Withdraw story** (either
+   member): the story and photo are deleted and gone from the home page at once.
+8. **Block** the other member: the match shows *Ended: one member blocked the other*, and the story is deleted. Unblocking
+   resumes the match (not the story). Deleting an account ends it for good.
+
+Automated: `BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:matches` (start the server as in
+"Automated tests for messages" below).
+
 ## 8. Access rules
 
 1. Logged out, open `/search`, `/profile/NW900001` or `/checkout?plan=GOLD`. You're sent to **Log in**, and after logging in you're taken back to the same page.

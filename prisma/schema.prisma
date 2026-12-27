@@ -182,6 +182,32 @@ enum NotificationType {
   ADMIN_PAYMENT
   ADMIN_PAYMENT_FAILED
   ADMIN_NEW_DEVICE
+  ADMIN_NEW_MATCH
+  ADMIN_ENGAGED
+  ADMIN_STORY
+  /// For members: "Kiran says you are getting married", and news about their success story.
+  MATCH_UPDATE
+}
+
+/// Where an accepted interest has got to. Set by the team; ENGAGED also when both members confirm.
+enum MatchStatus {
+  NEW
+  TALKING
+  FAMILIES_MET
+  ENGAGED
+  MARRIED
+  NOT_PROCEEDING
+}
+
+enum MatchEndReason {
+  BLOCKED
+  ACCOUNT_DELETED
+}
+
+enum StoryStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum ReportStatus {
@@ -269,6 +295,13 @@ model User {
   adminDevices  AdminDevice[]
   adminNotes    AdminNote[]       @relation("NoteAuthor")
   adminNotesOn  AdminNote[]       @relation("NoteSubject")
+
+  matchesSent      MemberMatch[]  @relation("MatchSender")
+  matchesReceived  MemberMatch[]  @relation("MatchReceiver")
+  matchNotes       MatchNote[]
+  matchEvents      MatchEvent[]
+  storiesSubmitted SuccessStory[] @relation("StoryAuthor")
+  storiesReviewed  SuccessStory[] @relation("StoryReviewer")
 
   @@index([status, createdAt])
   @@index([role])
@@ -613,8 +646,9 @@ model Interest {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  sender   User @relation("InterestSender", fields: [senderId], references: [id], onDelete: Cascade)
-  receiver User @relation("InterestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  sender   User         @relation("InterestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User         @relation("InterestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  match    MemberMatch?
 
   @@unique([senderId, receiverId])
   @@index([receiverId, status, createdAt])
@@ -872,4 +906,107 @@ model AdminNote {
 
   @@index([userId, createdAt])
   @@index([adminId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Matches (accepted interests) and success stories
+// ─────────────────────────────────────────────────────────────
+
+/// One per accepted interest. Not called "Match": MATCH is a reserved word in MySQL.
+model MemberMatch {
+  id         String      @id @default(cuid())
+  interestId String      @unique
+  /// Who sent the interest, and who accepted it.
+  senderId   String
+  receiverId String
+  status     MatchStatus @default(NEW)
+  acceptedAt DateTime
+
+  /// "We're getting married!", confirmed by each member.
+  senderConfirmedAt   DateTime?
+  receiverConfirmedAt DateTime?
+
+  /// One member blocked the other, or an account was deleted.
+  endedAt     DateTime?
+  endedReason MatchEndReason?
+
+  /// In the team's daily summary email since.
+  summaryAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  interest Interest      @relation(fields: [interestId], references: [id], onDelete: Cascade)
+  sender   User          @relation("MatchSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User          @relation("MatchReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  events   MatchEvent[]
+  notes    MatchNote[]
+  story    SuccessStory?
+
+  @@index([acceptedAt])
+  @@index([status, acceptedAt])
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([summaryAt])
+}
+
+/// History of a match: every status change, and what ended it. adminId is null when the members or the system did it.
+model MatchEvent {
+  id         String       @id @default(cuid())
+  matchId    String
+  fromStatus MatchStatus?
+  toStatus   MatchStatus?
+  detail     String?      @db.VarChar(300)
+  adminId    String?
+  /// The admin's email at the time.
+  adminEmail String?      @db.VarChar(191)
+  createdAt  DateTime     @default(now())
+
+  match MemberMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  admin User?       @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([matchId, createdAt])
+  @@index([adminId])
+}
+
+/// Private notes by the team about a match. Never shown to members.
+model MatchNote {
+  id        String   @id @default(cuid())
+  matchId   String
+  adminId   String
+  body      String   @db.VarChar(2000)
+  createdAt DateTime @default(now())
+
+  match MemberMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  admin User        @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([matchId, createdAt])
+  @@index([adminId])
+}
+
+/// A couple's story. Public only while it is APPROVED, both members consent, and both accounts are active.
+model SuccessStory {
+  id                String      @id @default(cuid())
+  matchId           String      @unique
+  body              String      @db.VarChar(2000)
+  /// Storage key of the processed photo (optional).
+  photoKey          String?     @db.VarChar(120)
+  status            StoryStatus @default(PENDING)
+  rejectedReason    String?     @db.VarChar(500)
+  /// Who wrote the current text.
+  submittedById     String?
+  /// Each member's own agreement to publish this text and photo. Cleared for the other member when one edits.
+  senderConsentAt   DateTime?
+  receiverConsentAt DateTime?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  match       MemberMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  submittedBy User?       @relation("StoryAuthor", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy  User?       @relation("StoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, reviewedAt])
+  @@index([submittedById])
+  @@index([reviewedById])
 }

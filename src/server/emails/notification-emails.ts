@@ -347,3 +347,15 @@ export function accountActivatedEmail(r: Recipient & { profileCode: string | nul
     button: { label: "Log in", path: "/login" },
   });
 }
+
+/** To the team, once a day, only on days with new matches. First names and profile IDs only. */
+export function matchSummaryEmail(p: Recipient & { total: number; lines: string[] }): EmailMessage {
+  const more = p.total - p.lines.length;
+  return build({
+    recipient: p,
+    subject: `${p.total} new match${p.total === 1 ? "" : "es"} on Nammawedding`,
+    paragraphs: [`${p.total === 1 ? "One interest was" : `${p.total} interests were`} accepted since the last summary:`],
+    highlight: [...p.lines, ...(more > 0 ? [`and ${more} more`] : [])].join("\n"),
+    button: { label: "Open matches", path: "/admin/matches" },
+  });
+}

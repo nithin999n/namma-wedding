@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ActivityIcon, BadgeIndianRupeeIcon, CrownIcon, EyeOffIcon, FlagIcon, SparklesIcon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, BadgeIndianRupeeIcon, CrownIcon, EyeOffIcon, FlagIcon, GemIcon, HandshakeIcon, HeartHandshakeIcon, PartyPopperIcon, SparklesIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import { KasutiPattern } from "@/components/brand/kasuti-pattern";
 import { Reveal, RevealGroup, RevealItem } from "@/components/site/reveal";
 import { StatusBadge, formatDate } from "@/components/account/bits";
@@ -13,13 +13,14 @@ import { SignupsChart } from "@/components/admin/signups-chart";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
 import { testPricePaise } from "@/server/providers/payment";
+import { matchStats } from "@/server/services/admin-matches.service";
 import { getDashboardStats, listRecentMembers, memberFunnel, signupsPerDay } from "@/server/services/admin.service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 async function Dashboard() {
   await requireAdminPage();
-  const [s, signups, members, funnel] = await Promise.all([getDashboardStats(), signupsPerDay(30), listRecentMembers(8), memberFunnel()]);
+  const [s, signups, members, funnel, matches] = await Promise.all([getDashboardStats(), signupsPerDay(30), listRecentMembers(8), memberFunnel(), matchStats()]);
 
   const testPrice = testPricePaise();
 
@@ -81,6 +82,29 @@ async function Dashboard() {
         <p className="mt-3 text-xs text-muted-foreground">
           Active: logged in during the last 30 days. Revenue leaves out test payments (mock gateway, PayU or Paytm test mode).
         </p>
+      </section>
+
+      <section aria-labelledby="matches-title" className="space-y-4">
+        <div className="flex items-end justify-between gap-3">
+          <h2 id="matches-title" className="text-3xl font-semibold">Matches</h2>
+          <Link href="/admin/matches" className="text-sm font-semibold text-primary hover:underline">All matches</Link>
+        </div>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {(
+            [
+              ["This week", matches.week, HeartHandshakeIcon, "/admin/matches"],
+              ["Total", matches.total, HandshakeIcon, "/admin/matches"],
+              ["Engaged", matches.engaged, GemIcon, "/admin/matches?status=ENGAGED"],
+              ["Married", matches.married, PartyPopperIcon, "/admin/matches?status=MARRIED"],
+            ] as const
+          ).map(([label, value, icon, href]) => (
+            <Link key={label} href={href} className="rounded-2xl transition-shadow hover:shadow-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <dl>
+                <Tile label={label} value={nf.format(value)} icon={icon} />
+              </dl>
+            </Link>
+          ))}
+        </div>
       </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

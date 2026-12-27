@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BellIcon, CrownIcon, EyeIcon, HeartHandshakeIcon, HeartIcon, MessageCircleIcon, type LucideIcon } from "lucide-react";
+import { BellIcon, CrownIcon, EyeIcon, GemIcon, HeartHandshakeIcon, HeartIcon, MessageCircleIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMemberCounts } from "@/components/account/member-counts";
 import { apiPost, apiRequest } from "@/lib/api-client";
@@ -14,6 +14,7 @@ import type { NotificationItem } from "@/server/services/notification.service";
 const ICONS: Partial<Record<NotificationItem["type"], LucideIcon>> = {
   INTEREST_RECEIVED: HeartIcon,
   INTEREST_ACCEPTED: HeartHandshakeIcon,
+  MATCH_UPDATE: GemIcon,
   NEW_MESSAGE: MessageCircleIcon,
   PROFILE_VIEWED: EyeIcon,
   MEMBERSHIP_EXPIRING: CrownIcon,
@@ -93,7 +94,7 @@ export function NotificationList({ initial, nextBefore }: { initial: Notificatio
                     {n.title}
                   </span>
                   {n.body ? <span className="mt-0.5 block text-sm text-muted-foreground">{n.body}</span> : null}
-                  <span className="mt-1 block text-xs text-muted-foreground">{timeAgo(n.createdAt)}</span>
+                  <span suppressHydrationWarning className="mt-1 block text-xs text-muted-foreground">{timeAgo(n.createdAt)}</span>
                 </span>
                 {!n.read ? <span className="mt-2 size-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" /> : null}
               </Link>

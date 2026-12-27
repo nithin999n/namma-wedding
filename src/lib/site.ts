@@ -78,15 +78,6 @@ export const site = {
 /** "MSME (Udyam) Registered: UDYAM-KR-…" — shown in the footer and on About and Contact. */
 export const udyamLine = `MSME (Udyam) Registered: ${business.udyamNumber}`;
 
-/** On/off switches for parts of the public site. */
-export const siteFlags = {
-  /**
-   * Success stories on the home page (src/components/landing/stories.tsx). Off until real stories, shared with
-   * the couples' written permission, replace the sample content. Turning it on also adds "Stories" to the menu.
-   */
-  showSuccessStories: false,
-} as const;
-
 export const footerLinks = {
   company: [
     { href: "/about", label: "About us" },

@@ -6,6 +6,7 @@ import { AccountPageHeading } from "@/components/account/section-page";
 import { EmptyState, formatDate } from "@/components/account/bits";
 import { ProfileCard, ProfileGrid, ProfileGridSkeleton } from "@/components/members/profile-card";
 import { RespondButtons } from "@/components/members/interest-box";
+import { WeddingLink } from "@/components/members/wedding";
 import { NoProfile } from "@/components/members/browse-bits";
 import { requireMemberPage } from "@/server/auth/page-guard";
 import { AppError } from "@/server/http";
@@ -34,6 +35,18 @@ function Status({ i }: { i: InterestItem }) {
 function List({ items, received }: { items: InterestItem[]; received: boolean }) {
   const visible = items.filter((i) => i.other);
   return (
+    <div className="space-y-4">
+      {/* Accepted, but the other profile is hidden now (often because they are getting married): the match stays. */}
+      {items.map((i) =>
+        i.match && !i.other ? (
+          <div key={i.id} className="flex flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm">
+              <span className="font-semibold">{i.match.otherName}</span> <span className="text-muted-foreground">· accepted · their profile is hidden at the moment</span>
+            </p>
+            <div className="sm:w-72"><WeddingLink match={i.match} /></div>
+          </div>
+        ) : null,
+      )}
     <ProfileGrid>
       {visible.map((i) =>
         i.other ? (
@@ -52,12 +65,14 @@ function List({ items, received }: { items: InterestItem[]; received: boolean })
                     <MessageCircleIcon className="size-4" aria-hidden="true" /> Message
                   </Link>
                 ) : null}
+                {i.match ? <WeddingLink match={i.match} /> : null}
               </div>
             }
           />
         ) : null,
       )}
     </ProfileGrid>
+    </div>
   );
 }
 
@@ -77,7 +92,7 @@ async function Interests() {
         <h2 id="received-title" className="text-3xl font-semibold">
           Received{pending ? <span className="ml-2 rounded-full bg-primary px-2.5 py-0.5 align-middle text-sm text-primary-foreground">{pending} new</span> : null}
         </h2>
-        {lists.received.some((i) => i.other) ? (
+        {lists.received.some((i) => i.other || i.match) ? (
           <List items={lists.received} received />
         ) : (
           <EmptyState
@@ -92,7 +107,7 @@ async function Interests() {
 
       <section aria-labelledby="sent-title" className="space-y-4">
         <h2 id="sent-title" className="text-3xl font-semibold">Sent</h2>
-        {lists.sent.some((i) => i.other) ? (
+        {lists.sent.some((i) => i.other || i.match) ? (
           <List items={lists.sent} received={false} />
         ) : sub ? (
           <EmptyState

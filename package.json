@@ -20,6 +20,7 @@
     "test:e2e:account": "tsx tests/e2e/account.e2e.mts",
     "test:e2e:logout": "tsx tests/e2e/logout.e2e.mts",
     "test:e2e:superadmin": "tsx tests/e2e/super-admin.e2e.mts",
+    "test:e2e:matches": "tsx tests/e2e/matches.e2e.mts",
     "test:e2e:2fa": "tsx tests/e2e/two-factor.e2e.mts",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",

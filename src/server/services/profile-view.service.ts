@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLinks, type MatchLink } from "@/server/services/match.service";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
@@ -82,6 +83,8 @@ export interface ProfileView {
   details: PaidDetails | null;
   contact: ContactState;
   interest: InterestState | null;
+  /** "We're getting married!" on an accepted interest. */
+  match: MatchLink | null;
   /** Messages: open once an interest is accepted. A paid member starts the conversation; then both can write. */
   chat: { available: boolean; started: boolean; canStart: boolean };
   viewer: { isPaid: boolean; profileLive: boolean };
@@ -185,6 +188,7 @@ export async function getProfileView(userId: string, profileCode: string): Promi
     details,
     contact,
     interest,
+    match: interest?.status === "ACCEPTED" ? ((await matchLinks(userId, [interest.id])).get(interest.id) ?? null) : null,
     chat: { available: acceptedBetween(interest), started, canStart: sub !== null },
     viewer: { isPaid: sub !== null, profileLive: viewer.profileStatus === "LIVE" && !viewer.paused },
   };

@@ -6,6 +6,12 @@ import type { Prisma } from "@/generated/prisma/client";
 export const ADMIN_ACTIONS = {
   PROFILE_HIDE: "Hid profile",
   PROFILE_BLOCK: "Blocked profile and account",
+  MATCH_VIEW: "Viewed match details",
+  MATCH_STATUS: "Changed match status",
+  MATCH_NOTE: "Added a match note",
+  MATCHES_EXPORT: "Downloaded matches",
+  STORY_APPROVE: "Published success story",
+  STORY_REJECT: "Refused success story",
   PROFILE_RESTORE: "Restored profile",
   REPORTS_DISMISSED: "Kept live (reports dismissed)",
   REPORTS_RESOLVED: "Marked reports resolved",

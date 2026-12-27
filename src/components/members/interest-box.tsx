@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, HeartIcon, MessageCircleIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { WeddingLink } from "@/components/members/wedding";
 import { apiPost } from "@/lib/api-client";
 import type { InterestState, ProfileView } from "@/server/services/profile-view.service";
 
@@ -72,6 +73,7 @@ export function InterestBox({
   isPaid,
   profileLive,
   chat,
+  match,
 }: {
   profileCode: string;
   name: string;
@@ -79,6 +81,7 @@ export function InterestBox({
   isPaid: boolean;
   profileLive: boolean;
   chat: ProfileView["chat"];
+  match: ProfileView["match"];
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -110,6 +113,7 @@ export function InterestBox({
       <div className="space-y-3">
         <p className="text-sm font-medium text-emerald-800">You and {name} are connected. You can now take the next step with your families.</p>
         <MessageButton profileCode={profileCode} name={name} chat={chat} />
+        {match ? <WeddingLink match={match} /> : null}
       </div>
     );
   } else if (interest?.direction === "RECEIVED") {

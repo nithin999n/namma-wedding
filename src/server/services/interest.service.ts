@@ -7,6 +7,8 @@ import { requireActiveSubscription } from "@/server/services/membership.service"
 import { cardSelect, getViewer, toCard, visibleTo, type ProfileCard } from "@/server/services/search.service";
 import { sendNotification } from "@/server/providers/email";
 import { interestAcceptedEmail, interestReceivedEmail } from "@/server/emails/notification-emails";
+import { announceMatch, createMatch, endMatchBetween, matchLinks, type MatchLink } from "@/server/services/match.service";
+import { blockedEitherWay } from "@/server/services/block.service";
 import { emailRecipient, notifySafely } from "@/server/services/notification.service";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -75,17 +77,24 @@ export async function sendInterest(userId: string, profileCode: string, message:
 /** Accept or decline an interest you received. Free members can reply; only sending needs a plan. */
 export async function respondToInterest(userId: string, interestId: string, decision: InterestDecision): Promise<{ status: "ACCEPTED" | "DECLINED" }> {
   const status = decision === "ACCEPT" ? "ACCEPTED" : "DECLINED";
-  const updated = await db.interest.updateMany({
-    where: { id: interestId, receiverId: userId, status: "PENDING" },
-    data: { status, respondedAt: new Date() },
+  const now = new Date();
+  // Accepting creates the match in the same transaction.
+  const { count, match } = await db.$transaction(async (tx) => {
+    const updated = await tx.interest.updateMany({ where: { id: interestId, receiverId: userId, status: "PENDING" }, data: { status, respondedAt: now } });
+    if (updated.count !== 1 || status !== "ACCEPTED") return { count: updated.count, match: null };
+    const { senderId } = await tx.interest.findUniqueOrThrow({ where: { id: interestId }, select: { senderId: true } });
+    return { count: 1, match: { id: await createMatch(tx, { interestId, senderId, receiverId: userId, acceptedAt: now }), senderId } };
   });
-  if (updated.count !== 1) {
+  if (count !== 1) {
     const exists = await db.interest.findFirst({ where: { id: interestId, receiverId: userId }, select: { status: true } });
     throw exists
       ? new AppError(ErrorCode.CONFLICT, "You have already replied to this interest.", 409)
       : new AppError(ErrorCode.NOT_FOUND, "Interest not found.", 404);
   }
-  if (status === "ACCEPTED") {
+  if (match) {
+    // Blocked meanwhile: keep the record, already ended.
+    if (await blockedEitherWay(userId, match.senderId)) await endMatchBetween(userId, match.senderId);
+    else await announceMatch(match.id);
     const i = await db.interest.findUniqueOrThrow({
       where: { id: interestId },
       select: { senderId: true, receiver: { select: { profile: { select: { firstName: true, profileCode: true } } } } },
@@ -112,6 +121,8 @@ export interface InterestItem {
   status: "PENDING" | "ACCEPTED" | "DECLINED" | "WITHDRAWN";
   message: string | null;
   createdAt: string;
+  /** "We're getting married!" for accepted interests, also when the other profile is hidden. Null once the match ended. */
+  match: MatchLink | null;
   /** The other member, as a free card. Null if their profile is no longer visible (e.g. hidden or blocked). */
   other: ProfileCard | null;
 }
@@ -150,8 +161,10 @@ export async function listInterests(userId: string): Promise<InterestLists> {
   const show = (p: Prisma.ProfileGetPayload<{ select: typeof select }> | null) =>
     p && visible.has(p.userId) ? toCard(p, viewer.isPaid) : null;
 
+  const links = await matchLinks(userId, [...received, ...sent].filter((i) => i.status === "ACCEPTED").map((i) => i.id));
+
   return {
-    received: received.map((i) => ({ id: i.id, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.sender.profile) })),
-    sent: sent.map((i) => ({ id: i.id, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.receiver.profile) })),
+    received: received.map((i) => ({ id: i.id, match: links.get(i.id) ?? null, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.sender.profile) })),
+    sent: sent.map((i) => ({ id: i.id, match: links.get(i.id) ?? null, status: i.status, message: i.message, createdAt: i.createdAt.toISOString(), other: show(i.receiver.profile) })),
   };
 }
