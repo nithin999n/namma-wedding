@@ -19,6 +19,7 @@
     "test:e2e:perks": "tsx tests/e2e/perks.e2e.mts",
     "test:e2e:account": "tsx tests/e2e/account.e2e.mts",
     "test:e2e:logout": "tsx tests/e2e/logout.e2e.mts",
+    "test:e2e:superadmin": "tsx tests/e2e/super-admin.e2e.mts",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

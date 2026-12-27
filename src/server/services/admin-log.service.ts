@@ -16,6 +16,11 @@ export const ADMIN_ACTIONS = {
   VERIFICATION_RESENT: "Resent verification code",
   PLAN_CREATE: "Created plan",
   PLAN_UPDATE: "Edited plan",
+  MEMBERS_EXPORT: "Downloaded member data",
+  TEAM_ADD: "Added admin",
+  TEAM_ROLE: "Changed admin role",
+  TEAM_DISABLE: "Removed admin access",
+  TEAM_ENABLE: "Restored admin access",
 } as const;
 
 export type AdminActionType = keyof typeof ADMIN_ACTIONS;

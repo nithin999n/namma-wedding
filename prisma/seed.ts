@@ -1,5 +1,5 @@
 /**
- * Seed: one admin (from ADMIN_EMAIL / ADMIN_PASSWORD) and membership plans —
+ * Seed: one super admin (from ADMIN_EMAIL / ADMIN_PASSWORD) and membership plans —
  * safe in any environment. Plus 30 clearly fake test profiles (@example.test),
  * which are NEVER created when NODE_ENV=production (even with --demo).
  *
@@ -21,11 +21,11 @@ async function seedAdmin() {
   const passwordHash = await hashPassword(password);
   await db.user.upsert({
     where: { email },
-    update: { role: "ADMIN", status: "ACTIVE" },
+    update: { role: "SUPER_ADMIN", status: "ACTIVE" },
     create: {
       email,
       passwordHash,
-      role: "ADMIN",
+      role: "SUPER_ADMIN",
       status: "ACTIVE",
       emailVerifiedAt: new Date(),
       // No profile: admins run the site and never appear in search or matches.

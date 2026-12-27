@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { isAppRole, type AppRole } from "@/lib/roles";
 
 /**
  * Kept free of `server-only` and Prisma so it can also run in proxy.ts.
@@ -13,7 +14,7 @@ const AUDIENCE = "nammawedding:api";
 
 export interface SessionClaims {
   sub: string; // user id
-  role: "USER" | "ADMIN";
+  role: AppRole;
   tv: number; // user.tokenVersion at issue time
 }
 
@@ -47,7 +48,7 @@ export async function verifySession(token: string | undefined | null): Promise<S
     });
     const role = payload.role;
     const tv = payload.tv;
-    if (typeof payload.sub !== "string" || (role !== "USER" && role !== "ADMIN") || typeof tv !== "number") {
+    if (typeof payload.sub !== "string" || !isAppRole(role) || typeof tv !== "number") {
       return null;
     }
     return { sub: payload.sub, role, tv };

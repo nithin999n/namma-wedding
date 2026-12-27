@@ -185,10 +185,14 @@ test02 then buys **Diamond Plus** (costs more: an upgrade).
 Log in as the admin and open **/admin**. The menu: Dashboard, Moderation, Members, Plans, Payments, Action log.
 Automated: `npm run test:e2e:showcase` (section 11) also covers the admin panel.
 
+**Super admin:** the login from `ADMIN_EMAIL` is a super admin. It also gets **Team** (add an admin, change the role, remove or
+restore access; never your own), **Full details** on each member's page, and **Download full details** on Members (the current
+filters apply; every download is in the action log). Normal admins get none of these. Automated: `npm run test:e2e:superadmin`.
+
 **Dashboard:** total members, sign-ups (7 days), active members (logged in within 30 days), paid members,
 revenue (real payments only), open reports, a 30-day sign-ups chart (hover a bar; "Show as a table" under it).
 
-**Members:** search by name, email, phone (any part of the number) or profile ID, filter by status. A member's
+**Members:** search by name, email, phone (any part of the number) or profile ID, filter by status, gender, real / demo and joining date. A member's
 page shows their account, profile, photos (remove one with a reason), reports, orders and the admin actions on
 them, with **Hide / Block / Unblock / Warn**, **Reset login limits**, **Resend verification email** (only while the
 email is unverified) and **Delete account** (soft delete: the profile disappears, the email and phone number are

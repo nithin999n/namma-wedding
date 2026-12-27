@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
+import { isAdminRole } from "@/lib/roles";
 import { maskMobile } from "@/lib/phone";
 import type { AuthUser } from "@/server/auth/session";
 import { smsEnabled } from "@/server/providers/sms";
@@ -42,7 +43,7 @@ export async function getPhoneStatus(userId: string): Promise<PhoneStatus> {
 export async function phoneOk(userId: string): Promise<boolean> {
   if (!smsEnabled()) return true;
   const u = await db.user.findUnique({ where: { id: userId }, select: { role: true, phoneVerifiedAt: true } });
-  return u?.role === "ADMIN" || u?.phoneVerifiedAt != null;
+  return isAdminRole(u?.role) || u?.phoneVerifiedAt != null;
 }
 
 /** For actions that put a member in front of others (publishing, interests) once SMS verification is on. */

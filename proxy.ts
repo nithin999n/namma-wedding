@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/server/auth/jwt";
 import { homePathFor } from "@/lib/form";
+import { isAdminRole } from "@/lib/roles";
 
 /**
  * Optimistic route guard (signature check only, no DB). The real checks —
@@ -24,17 +25,17 @@ export async function proxy(req: NextRequest) {
       return NextResponse.redirect(url);
     }
     // Admins have no matrimony profile, so /account is never their page (and vice versa).
-    if (matches(pathname, ["/admin"]) && session.role !== "ADMIN") {
+    if (matches(pathname, ["/admin"]) && !isAdminRole(session.role)) {
       return NextResponse.redirect(new URL("/account", req.url));
     }
-    if (matches(pathname, MEMBER_ONLY) && session.role === "ADMIN") {
+    if (matches(pathname, MEMBER_ONLY) && isAdminRole(session.role)) {
       return NextResponse.redirect(new URL("/admin", req.url));
     }
   }
 
   // The public preview is for visitors. Logged-in members follow the member rules (search, full profile, photo
   // privacy), so they are sent there with the same choices. Admins may look at the public pages.
-  if (matches(pathname, ["/browse"]) && session && session.role !== "ADMIN") {
+  if (matches(pathname, ["/browse"]) && session && !isAdminRole(session.role)) {
     const code = pathname.split("/")[2];
     const url = new URL(code ? `/profile/${code}` : "/search", req.url);
     if (!code) {

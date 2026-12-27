@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { formatRupees } from "@/lib/money";
+import { istDayStart } from "@/lib/time";
 import { siteUrl } from "@/lib/site";
 import type { AuthUser } from "@/server/auth/session";
 import { assertCanPurchase, runningSubscriptionWhere } from "@/server/services/membership.service";
@@ -547,11 +548,6 @@ const shown = <P extends { status: string; amountPaise: number }>(r: { amountPai
 /** Recent orders that reached the gateway (abandoned checkouts with no payment attempt are left out). */
 export async function listPaymentsForAdmin(limit = 50): Promise<AdminPaymentRow[]> {
   return paymentRows({ payments: { some: {} } }, 0, limit);
-}
-
-/** Start of an IST calendar day ("2026-12-15") as a UTC instant. */
-function istDayStart(day: string): Date {
-  return new Date(`${day}T00:00:00+05:30`);
 }
 
 /** Orders matching the admin's filters (date = order date in IST, inclusive). Only orders that reached the gateway. */

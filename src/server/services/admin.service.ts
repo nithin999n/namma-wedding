@@ -3,6 +3,7 @@ import type { Prisma, ProfileStatus } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
+import { isAdminRole } from "@/lib/roles";
 import { sendNotification } from "@/server/providers/email";
 import { accountBlockedEmail, memberWarningEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
 import { adminLogCreate, type AdminActionType } from "@/server/services/admin-log.service";
@@ -186,7 +187,7 @@ export async function moderateProfile(params: {
     },
   });
   if (!profile || profile.user.status === "DELETED") throw new AppError(ErrorCode.NOT_FOUND, "Profile not found.", 404);
-  if (profile.user.role === "ADMIN") throw new AppError(ErrorCode.FORBIDDEN, "Admin accounts cannot be moderated here.", 403);
+  if (isAdminRole(profile.user.role)) throw new AppError(ErrorCode.FORBIDDEN, "Admin accounts cannot be moderated here.", 403);
 
   const now = new Date();
   const note = params.note?.trim() || null;

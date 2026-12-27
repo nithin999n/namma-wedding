@@ -82,7 +82,7 @@ export default function AdminLogPage(props: PageProps<"/admin/log">) {
     <>
       <div>
         <h1 className="text-4xl font-semibold">Action log</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Who did what, and when: hides, blocks, warnings, deletions, photo removals, plan edits and limit resets.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Who did what, and when: hides, blocks, warnings, deletions, photo removals, plan edits, limit resets, member data downloads and team changes.</p>
       </div>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-muted" aria-hidden="true" />}>
         <Log searchParams={props.searchParams} />

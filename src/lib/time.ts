@@ -3,6 +3,9 @@
 const TZ = "Asia/Kolkata";
 const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
 
+/** Start of an IST calendar day ("2026-12-15") as a UTC instant. */
+export const istDayStart = (day: string) => new Date(`${day}T00:00:00+05:30`);
+
 /** "10:42 am" today, "Yesterday", or "12 Dec". */
 export function listTime(iso: string, now = new Date()): string {
   const d = new Date(iso);

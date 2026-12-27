@@ -54,6 +54,7 @@ rolls back by itself if the new version does not answer.
 | `20261214100000_order_is_test` | Adds `Order.isTest` (marks test-gateway payments so revenue leaves them out) and marks earlier mock orders as tests. |
 | `20261215090000_live_profiles_no_preapproval` | Profiles and photos go live without pre-approval; member reports (from the previous release, if not yet deployed). |
 | `20261215120000_showcase_phone_admin_log` | Public preview settings on `Profile` (off for everyone), `User.isDemo` (set for `@example.test` accounts), `User.phoneVerifiedAt`, a unique index on `User.phone`, and the `AdminAction` log table. **If two accounts share a phone number**, the newer account's number is cleared first (the oldest keeps it); check with the query below before deploying. |
+| `20261227120000_super_admin_role` | Adds the `SUPER_ADMIN` role and makes every existing admin a super admin. After this, rolling the code back to an older release stops those logins working (older code does not know the role) until you deploy forward again. |
 
 Earlier migrations (`init`, `plan_badge_and_feature_flags`, `profile_consent`) should already be applied.
 All six use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as

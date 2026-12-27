@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { isAdminRole, type AppRole } from "@/lib/roles";
 
 export type FieldErrors = Record<string, string>;
 
@@ -24,6 +25,6 @@ export function safeNextPath(next: string | null | undefined, fallback = "/accou
 }
 
 /** Where a signed-in user lands: admins run the site and have no matrimony profile. */
-export function homePathFor(role: "USER" | "ADMIN"): string {
-  return role === "ADMIN" ? "/admin" : "/account";
+export function homePathFor(role: AppRole): string {
+  return isAdminRole(role) ? "/admin" : "/account";
 }

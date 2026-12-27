@@ -1,3 +1,5 @@
+import type { AppRole } from "@/lib/roles";
+
 /** Error codes shared by the API, the web client and (later) the mobile app. */
 export const ErrorCode = {
   VALIDATION_ERROR: "VALIDATION_ERROR",
@@ -51,7 +53,7 @@ export type ApiResponse<T> =
 export interface PublicUser {
   id: string;
   email: string;
-  role: "USER" | "ADMIN";
+  role: AppRole;
   status: "PENDING_VERIFICATION" | "ACTIVE" | "BLOCKED" | "DELETED";
   emailVerified: boolean;
   /** A mobile number is on the account (asked at registration; older accounts may have none). */

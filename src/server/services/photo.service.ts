@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
+import { isAdminRole } from "@/lib/roles";
 import { MAX_PHOTOS, type PhotoSize } from "@/lib/photo-rules";
 import type { AuthUser } from "@/server/auth/session";
 import { getStorage } from "@/server/providers/storage";
@@ -229,7 +230,7 @@ const opposite = (g: "MALE" | "FEMALE") => (g === "MALE" ? "FEMALE" : "MALE");
  * Everything else is answered as "not found", so photo ids cannot be probed.
  */
 async function mayView(viewer: AuthUser, photo: { status: string; profile: { userId: string; status: string; pausedAt: Date | null; gender: "MALE" | "FEMALE"; photoVisibility: PhotoVisibility; user: { status: string } } }): Promise<boolean> {
-  if (viewer.role === "ADMIN" || photo.profile.userId === viewer.id) return true;
+  if (isAdminRole(viewer.role) || photo.profile.userId === viewer.id) return true;
   if (photo.status !== "LIVE") return false;
   const p = photo.profile;
   if (p.status !== "LIVE" || p.pausedAt !== null || p.user.status !== "ACTIVE") return false;

@@ -4,12 +4,13 @@ import { connection, type NextRequest, type NextResponse } from "next/server";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
+import { isAdminRole, isSuperAdmin, type AppRole } from "@/lib/roles";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS, verifySession } from "@/server/auth/jwt";
 
 export interface AuthUser {
   id: string;
   email: string;
-  role: "USER" | "ADMIN";
+  role: AppRole;
 }
 
 /** Bearer token (mobile app) wins over the cookie (web). */
@@ -44,9 +45,17 @@ export async function requireUser(req: NextRequest): Promise<AuthUser> {
   return user;
 }
 
+/** ADMIN or SUPER_ADMIN. */
 export async function requireAdmin(req: NextRequest): Promise<AuthUser> {
   const user = await requireUser(req);
-  if (user.role !== "ADMIN") throw new AppError(ErrorCode.FORBIDDEN, "You do not have access to this.", 403);
+  if (!isAdminRole(user.role)) throw new AppError(ErrorCode.FORBIDDEN, "You do not have access to this.", 403);
+  return user;
+}
+
+/** SUPER_ADMIN only: the admin team, and downloading member data. */
+export async function requireSuperAdmin(req: NextRequest): Promise<AuthUser> {
+  const user = await requireUser(req);
+  if (!isSuperAdmin(user.role)) throw new AppError(ErrorCode.FORBIDDEN, "Only a super admin can do this.", 403);
   return user;
 }
 

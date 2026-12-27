@@ -1,14 +1,22 @@
 import { z } from "zod";
+import { ADMIN_ROLES } from "@/lib/roles";
+import { emailSchema, GENDERS } from "@/lib/validation/auth";
 
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 const optional = <T extends z.ZodType>(schema: T) => z.preprocess(blank, schema.optional()).catch(undefined);
 const page = z.preprocess(blank, z.coerce.number().int().min(1).max(10_000)).catch(1).default(1);
-const date = optional(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
+const date = optional(z.iso.date());
 
-/** /admin/users?q=&status=&page= — search by name, email, phone or profile ID. */
+/** /admin/users filters (also the CSV download). Search is by name, email, phone or profile ID; dates are IST days, inclusive. */
 export const userSearchSchema = z.object({
   q: optional(z.string().trim().max(120)),
   status: optional(z.enum(["PENDING_VERIFICATION", "ACTIVE", "BLOCKED", "DELETED"])),
+  gender: optional(z.enum(GENDERS)),
+  /** "real" leaves out the seed's demo members; "demo" shows only those. */
+  kind: optional(z.enum(["real", "demo"])),
+  /** Registered between these dates. */
+  from: date,
+  to: date,
   page,
 });
 export type UserSearch = z.infer<typeof userSearchSchema>;
@@ -37,6 +45,17 @@ export function parseQuery<S extends z.ZodType>(schema: S, params: URLSearchPara
   else for (const [k, v] of Object.entries(params)) obj[k] = Array.isArray(v) ? v[0] : v;
   return schema.parse(obj);
 }
+
+/** /admin/team — a new admin login. */
+export const teamAddSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(10, "Use at least 10 characters").max(72, "Use at most 72 characters"),
+  role: z.enum(ADMIN_ROLES, "Select a role").default("ADMIN"),
+});
+export type TeamAddInput = z.infer<typeof teamAddSchema>;
+
+export const teamUpdateSchema = z.object({ action: z.enum(["make_super", "make_admin", "disable", "enable"]) });
+export type TeamAction = z.infer<typeof teamUpdateSchema>["action"];
 
 /** Plans editor. Prices are entered in rupees (whole rupees; no "was ₹X" strike-through prices exist). */
 export const planInputSchema = z.object({

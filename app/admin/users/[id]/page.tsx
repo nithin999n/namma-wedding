@@ -9,11 +9,14 @@ import { ACCOUNT_STATUS } from "@/components/admin/bits";
 import { ModerationActions } from "@/components/admin/moderation-actions";
 import { MemberActions } from "@/components/admin/member-actions";
 import { RemovePhoto } from "@/components/admin/remove-photo";
+import { FullProfile } from "@/components/admin/full-profile";
+import { isSuperAdmin } from "@/lib/roles";
 import { formatRupees } from "@/lib/money";
 import { REPORT_REASON_LABELS } from "@/lib/validation/report";
 import type { ReportReason } from "@/generated/prisma/enums";
 import { requireAdminPage } from "@/server/auth/page-guard";
 import { getUserDetail } from "@/server/services/admin-users.service";
+import { getMyProfile } from "@/server/services/profile.service";
 import { listAdminActions } from "@/server/services/admin-log.service";
 
 export const metadata: Metadata = { title: "Member" };
@@ -30,9 +33,13 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 async function Member({ params }: { params: PageProps<"/admin/users/[id]">["params"] }) {
-  await requireAdminPage();
+  const admin = await requireAdminPage();
   const { id } = await params;
-  const [u, log] = await Promise.all([getUserDetail(id), listAdminActions({ targetUserId: id, limit: 30 })]);
+  const [u, log, full] = await Promise.all([
+    getUserDetail(id),
+    listAdminActions({ targetUserId: id, limit: 30 }),
+    isSuperAdmin(admin.role) ? getMyProfile(id) : null,
+  ]);
   if (!u) notFound();
   const name = u.name ?? u.email;
   const openReports = u.reportsAgainst.filter((r) => r.status === "OPEN").length;
@@ -94,6 +101,8 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
           ) : null}
         </section>
       </div>
+
+      {full ? <FullProfile p={full} /> : null}
 
       {u.photoIds.length ? (
         <section aria-labelledby="photos-title" className="space-y-3">
