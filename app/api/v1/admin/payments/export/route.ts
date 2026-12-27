@@ -1,17 +1,21 @@
 import type { NextRequest } from "next/server";
 import { route } from "@/server/http";
-import { requireAdmin } from "@/server/auth/session";
+import { requireSuperAdmin } from "@/server/auth/session";
+import { logAdminAction } from "@/server/services/admin-log.service";
+import { requireFreshCode } from "@/server/services/two-factor.service";
 import { toCsv } from "@/lib/csv";
 import { parseQuery, paymentFilterSchema } from "@/lib/validation/admin";
 import { exportPaymentsForAdmin } from "@/server/services/payment.service";
 
 const ist = (d: Date) => new Intl.DateTimeFormat("en-IN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(d);
 
-/** GET /api/v1/admin/payments/export?…same filters… — CSV download. ADMIN only. */
+/** GET /api/v1/admin/payments/export?…same filters… — CSV download. SUPER_ADMIN only, with a fresh authenticator code; logged. */
 export const GET = route(async (req: NextRequest) => {
-  await requireAdmin(req);
+  const admin = await requireSuperAdmin(req);
   const f = parseQuery(paymentFilterSchema, req.nextUrl.searchParams);
+  await requireFreshCode(req, admin);
   const rows = await exportPaymentsForAdmin(f);
+  await logAdminAction({ adminId: admin.id, action: "PAYMENTS_EXPORT", detail: `${rows.length} payment(s)${req.nextUrl.search ? ` · ${req.nextUrl.search.slice(1)}` : ""}` });
   const csv = toCsv(
     ["Date (IST)", "Order ID", "Member email", "Profile ID", "Plan", "Amount (INR)", "Order status", "Payment status", "Gateway", "Test (no money)", "Test price", "Gateway order ref", "Gateway payment / txn ID", "Gateway status", "Method", "Attempts"],
     rows.map((r) => [

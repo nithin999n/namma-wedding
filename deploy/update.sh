@@ -80,7 +80,7 @@ if grep -q 'FILL_IN' "$ENV_FILE"; then
   grep -o '^[A-Z_][A-Z0-9_]*=.*FILL_IN' "$ENV_FILE" | cut -d= -f1 | sed 's/^/  - /' >&2 || true
   exit 1
 fi
-for key in DATABASE_URL JWT_SECRET; do
+for key in DATABASE_URL JWT_SECRET TOTP_ENCRYPTION_KEY; do
   grep -q "^${key}=" "$ENV_FILE" || { echo "$key is missing from $ENV_FILE. Run: sudo bash ~/deploy/create-database.sh" >&2; exit 1; }
 done
 # `npm ci` runs `prisma generate` (postinstall), and prisma.config.ts needs DATABASE_URL. The .env is also

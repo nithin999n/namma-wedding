@@ -7,7 +7,7 @@ import { isAdminRole } from "@/lib/roles";
  * Optimistic route guard (signature check only, no DB). The real checks —
  * account status, token revocation, roles — happen in pages and API handlers.
  */
-const PROTECTED = ["/account", "/admin", "/matches", "/search", "/profile", "/checkout"];
+const PROTECTED = ["/two-factor", "/account", "/admin", "/matches", "/search", "/profile", "/checkout"];
 /** Member-only pages: admins have no matrimony profile, so they are sent to /admin. */
 const MEMBER_ONLY = ["/account", "/matches", "/search", "/profile", "/checkout"];
 const GUEST_ONLY = ["/login", "/register", "/verify-email", "/forgot-password"];
@@ -25,7 +25,7 @@ export async function proxy(req: NextRequest) {
       return NextResponse.redirect(url);
     }
     // Admins have no matrimony profile, so /account is never their page (and vice versa).
-    if (matches(pathname, ["/admin"]) && !isAdminRole(session.role)) {
+    if (matches(pathname, ["/admin", "/two-factor"]) && !isAdminRole(session.role)) {
       return NextResponse.redirect(new URL("/account", req.url));
     }
     if (matches(pathname, MEMBER_ONLY) && isAdminRole(session.role)) {
@@ -65,6 +65,7 @@ export const config = {
   matcher: [
     "/account/:path*",
     "/admin/:path*",
+    "/two-factor",
     "/matches/:path*",
     "/search/:path*",
     "/profile/:path*",

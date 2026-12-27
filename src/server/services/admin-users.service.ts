@@ -4,7 +4,11 @@ import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { istDayStart } from "@/lib/time";
-import type { UserSearch } from "@/lib/validation/admin";
+import type { MemberTab, UserSearch } from "@/lib/validation/admin";
+import { fileKey } from "@/server/services/photo.service";
+import { getStorage } from "@/server/providers/storage";
+import { profileCompleteness } from "@/server/services/profile.service";
+import { runningSubscriptionWhere } from "@/server/services/membership.service";
 import { LABELS } from "@/lib/validation/profile";
 import { PROFILE_CREATED_FOR_LABELS } from "@/lib/validation/auth";
 import { ageFrom } from "@/lib/profile-format";
@@ -15,7 +19,7 @@ import { clearRateLimitsForEmail } from "@/server/services/rate-limit.service";
 import { resendVerification } from "@/server/services/auth.service";
 import { revalidateShowcase } from "@/server/services/showcase.service";
 import { adminPhotoSelect } from "@/server/services/admin.service";
-import type { Prisma, ProfileStatus, UserStatus } from "@/generated/prisma/client";
+import type { Prisma, PhotoVisibility, ProfileStatus, UserStatus } from "@/generated/prisma/client";
 
 /** Admin: find members, see everything about one, and act on the account. Every action goes to the action log. */
 
@@ -35,17 +39,40 @@ export interface AdminUserRow {
   lastLoginAt: string | null;
   photoId: string | null;
   paid: boolean;
+  /** The plan running now, or the last one they had. Null for members who never had one. */
+  plan: { name: string; endsAt: string; running: boolean } | null;
+  /** How much of the profile is filled in (0 without a profile). */
+  completeness: number;
+  /** The member hid their own profile for a while. */
+  paused: boolean;
   gender: "MALE" | "FEMALE" | null;
   dateOfBirth: string | null;
   city: string | null;
 }
 
+/** What profileCompleteness needs. Used to work out the percentage only; the values are not sent with the list. */
+const completenessSelect = {
+  heightCm: true, maritalStatus: true, religion: true, state: true, city: true, highestEducation: true, occupation: true, annualIncome: true,
+  fatherOccupation: true, motherOccupation: true, familyType: true, diet: true, smoking: true, drinking: true, aboutMe: true,
+  partnerPreference: { select: { ageMin: true, ageMax: true } },
+} satisfies Prisma.ProfileSelect;
+
+const completenessOf = (p: Prisma.ProfileGetPayload<{ select: typeof completenessSelect }>) =>
+  profileCompleteness({ ...p, partner: { ageMin: p.partnerPreference?.ageMin ?? null, ageMax: p.partnerPreference?.ageMax ?? null } });
+
 const rowSelect = {
   id: true, email: true, phone: true, phoneVerifiedAt: true, status: true, isDemo: true, createdAt: true, lastLoginAt: true,
-  profile: { select: { firstName: true, lastName: true, profileCode: true, status: true, gender: true, dateOfBirth: true, city: true, ...adminPhotoSelect } },
+  profile: {
+    select: {
+      ...completenessSelect, firstName: true, lastName: true, profileCode: true, status: true, pausedAt: true, gender: true, dateOfBirth: true, ...adminPhotoSelect,
+    },
+  },
 } satisfies Prisma.UserSelect;
 
-function toRow(r: Prisma.UserGetPayload<{ select: typeof rowSelect }>, paidIds: Set<string>): AdminUserRow {
+type PlanNow = NonNullable<AdminUserRow["plan"]>;
+
+function toRow(r: Prisma.UserGetPayload<{ select: typeof rowSelect }>, plans: Map<string, PlanNow>): AdminUserRow {
+  const plan = plans.get(r.id) ?? null;
   return {
     id: r.id,
     email: r.email,
@@ -59,7 +86,10 @@ function toRow(r: Prisma.UserGetPayload<{ select: typeof rowSelect }>, paidIds: 
     createdAt: r.createdAt.toISOString(),
     lastLoginAt: r.lastLoginAt?.toISOString() ?? null,
     photoId: r.profile?.photos[0]?.id ?? null,
-    paid: paidIds.has(r.id),
+    paid: plan?.running ?? false,
+    plan,
+    completeness: r.profile ? completenessOf(r.profile).percent : 0,
+    paused: r.profile?.pausedAt != null,
     gender: r.profile?.gender ?? null,
     dateOfBirth: r.profile?.dateOfBirth.toISOString().slice(0, 10) ?? null,
     city: r.profile?.city ?? null,
@@ -87,22 +117,64 @@ function searchWhere(q: string): Prisma.UserWhereInput {
   return { OR: or };
 }
 
-async function paidUserIds(ids: string[], now = new Date()): Promise<Set<string>> {
-  if (!ids.length) return new Set();
+/** Each member's running plan, or else the last one that ended. Renewals that have not started yet are left out. */
+async function plansFor(ids: string[], now = new Date()): Promise<Map<string, PlanNow>> {
+  const out = new Map<string, PlanNow>();
+  if (!ids.length) return out;
   const subs = await db.subscription.findMany({
-    where: { userId: { in: ids }, status: "ACTIVE", startsAt: { lte: now }, endsAt: { gt: now } },
-    select: { userId: true },
+    where: { userId: { in: ids }, startsAt: { lte: now } },
+    orderBy: { endsAt: "asc" },
+    select: { userId: true, status: true, endsAt: true, plan: { select: { name: true } } },
   });
-  return new Set(subs.map((s) => s.userId));
+  for (const s of subs) {
+    const running = s.status === "ACTIVE" && s.endsAt > now;
+    if (running || !out.get(s.userId)?.running) out.set(s.userId, { name: s.plan.name, endsAt: s.endsAt.toISOString(), running });
+  }
+  return out;
+}
+
+const DAY_MS = 86_400_000;
+export const INACTIVE_DAYS = 30;
+
+/** What each tab shows, on top of the other filters. Paid / expired go by the end date, like every paid feature. */
+function tabWhere(tab: MemberTab, now = new Date()): Prisma.UserWhereInput {
+  const running = { some: runningSubscriptionWhere(now) };
+  const quietSince = new Date(now.getTime() - INACTIVE_DAYS * DAY_MS);
+  switch (tab) {
+    case "all":
+      return { status: { not: "DELETED" } };
+    case "today":
+      return { status: { not: "DELETED" }, createdAt: { gte: istDayStart(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now)) } };
+    case "unverified":
+      return { status: "PENDING_VERIFICATION" };
+    case "incomplete": // verified, but never published
+      return { status: "ACTIVE", OR: [{ profile: { status: "DRAFT" } }, { profile: null }] };
+    case "live":
+      return { status: "ACTIVE", profile: { status: "LIVE", pausedAt: null } };
+    case "paid":
+      return { status: { not: "DELETED" }, subscriptions: running };
+    case "expired":
+      return { status: { not: "DELETED" }, subscriptions: { some: { endsAt: { lte: now } }, none: runningSubscriptionWhere(now) } };
+    case "hidden": // by the team, by reports, or by the member for a while
+      return { status: "ACTIVE", profile: { OR: [{ status: "HIDDEN" }, { status: "LIVE", pausedAt: { not: null } }] } };
+    case "disabled":
+      return { status: "BLOCKED" };
+    case "inactive":
+      return { status: "ACTIVE", OR: [{ lastLoginAt: { lt: quietSince } }, { lastLoginAt: null, createdAt: { lt: quietSince } }] };
+    case "deleted":
+      return { status: "DELETED" };
+  }
 }
 
 type MemberFilter = Omit<UserSearch, "page">;
 
 /** Members matching the admin's filters. Deleted accounts only when asked for. */
 function membersWhere(f: MemberFilter): Prisma.UserWhereInput {
-  const and: Prisma.UserWhereInput[] = [{ role: "USER" }, { status: f.status ?? { not: "DELETED" } }];
+  const and: Prisma.UserWhereInput[] = [{ role: "USER" }, f.status ? { status: f.status } : tabWhere(f.tab ?? "all")];
   if (f.q) and.push(searchWhere(f.q));
   if (f.gender) and.push({ profile: { gender: f.gender } });
+  if (f.city) and.push({ profile: { city: { contains: f.city } } });
+  if (f.plan) and.push({ subscriptions: { some: { ...runningSubscriptionWhere(), planId: f.plan } } });
   if (f.kind) and.push({ isDemo: f.kind === "demo" });
   if (f.from) and.push({ createdAt: { gte: istDayStart(f.from) } });
   if (f.to) and.push({ createdAt: { lt: new Date(istDayStart(f.to).getTime() + 86_400_000) } });
@@ -115,13 +187,19 @@ export async function searchUsers(f: UserSearch): Promise<{ items: AdminUserRow[
     db.user.count({ where }),
     db.user.findMany({ where, select: rowSelect, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (f.page - 1) * USERS_PAGE_SIZE, take: USERS_PAGE_SIZE }),
   ]);
-  const paid = await paidUserIds(rows.map((r) => r.id));
-  return { items: rows.map((r) => toRow(r, paid)), total, page: f.page, pageCount: Math.max(1, Math.ceil(total / USERS_PAGE_SIZE)) };
+  const plans = await plansFor(rows.map((r) => r.id));
+  return { items: rows.map((r) => toRow(r, plans)), total, page: f.page, pageCount: Math.max(1, Math.ceil(total / USERS_PAGE_SIZE)) };
+}
+
+/** How many members each tab has with the other filters as they are. */
+export async function memberTabCounts(f: UserSearch, tabs: readonly MemberTab[]): Promise<Partial<Record<MemberTab, number>>> {
+  const counts = await Promise.all(tabs.map((tab) => db.user.count({ where: membersWhere({ ...f, status: undefined, tab }) })));
+  return Object.fromEntries(tabs.map((t, i) => [t, counts[i]]));
 }
 
 export const MEMBER_EXPORT_HEADER = [
   "Registered (IST)", "Profile ID", "First name", "Last name", "Email", "Email verified", "Mobile", "Mobile verified", "Account", "Profile status", "Demo",
-  "Membership", "Last login (IST)", "Profile for", "Gender", "Date of birth", "Age", "Height (cm)", "Marital status", "Mother tongue", "Religion", "Caste",
+  "Membership", "Profile complete (%)", "Last login (IST)", "Profile for", "Gender", "Date of birth", "Age", "Height (cm)", "Marital status", "Mother tongue", "Religion", "Caste",
   "Sub-caste", "Gothra", "City", "State", "Country", "Education", "Field", "Occupation", "Employer", "Annual income", "Father's occupation",
   "Mother's occupation", "Brothers", "Brothers married", "Sisters", "Sisters married", "Family type", "Family values", "Diet", "Smoking", "Drinking",
   "Rashi", "Nakshatra", "Manglik", "Time of birth", "Place of birth", "About me",
@@ -145,7 +223,7 @@ export async function exportMembers(params: { adminId: string; filter: MemberFil
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: {
         id: true, email: true, emailVerifiedAt: true, phone: true, phoneVerifiedAt: true, status: true, isDemo: true, createdAt: true, lastLoginAt: true,
-        profile: true,
+        profile: { include: { partnerPreference: { select: { ageMin: true, ageMax: true } } } },
         subscriptions: {
           where: { status: "ACTIVE", startsAt: { lte: now }, endsAt: { gt: now } },
           orderBy: { endsAt: "desc" },
@@ -160,7 +238,7 @@ export async function exportMembers(params: { adminId: string; filter: MemberFil
         istDateTime.format(u.createdAt), p?.profileCode ?? null, p?.firstName ?? null, p?.lastName ?? null, u.email, yes(u.emailVerifiedAt),
         // Without the "+", which spreadsheets read as the start of a formula.
         u.phone?.replace(/^\+/, "") ?? null, yes(u.phoneVerifiedAt), u.status, p?.status ?? null, yes(u.isDemo),
-        u.subscriptions[0]?.plan.name ?? "Free", u.lastLoginAt ? istDateTime.format(u.lastLoginAt) : null,
+        u.subscriptions[0]?.plan.name ?? "Free", p ? completenessOf(p).percent : 0, u.lastLoginAt ? istDateTime.format(u.lastLoginAt) : null,
         ...(p
           ? [
               PROFILE_CREATED_FOR_LABELS[p.profileCreatedFor], p.gender === "FEMALE" ? "Female" : "Male", p.dateOfBirth.toISOString().slice(0, 10),
@@ -190,9 +268,17 @@ export interface AdminUserDetail extends AdminUserRow {
   hiddenReason: string | null;
   publishedAt: string | null;
   showInPreview: boolean;
+  photoVisibility: PhotoVisibility | null;
   photoIds: string[];
-  reportsAgainst: Array<{ id: string; reason: string; status: string; details: string | null; createdAt: string; reporter: string }>;
+  /** Every photo, also private and removed ones. fileExists is false once the file itself is gone. */
+  photos: Array<{ id: string; removed: boolean; removedReason: string | null; removedAt: string | null; isPrimary: boolean; createdAt: string; fileExists: boolean }>;
+  missingSections: string[];
+  interests: { sent: number; received: number; accepted: number };
+  reportsAgainst: Array<{ id: string; reason: string; status: string; details: string | null; messageText: string | null; createdAt: string; reporter: string; adminNote: string | null }>;
   reportsMade: number;
+  reportsMadeList: Array<{ id: string; reason: string; status: string; details: string | null; createdAt: string; about: string; aboutUserId: string }>;
+  logins: Array<{ id: string; device: string | null; ip: string | null; createdAt: string }>;
+  notes: Array<{ id: string; body: string; adminEmail: string; createdAt: string }>;
   orders: Array<{ id: string; createdAt: string; amountPaise: number; status: string; provider: string; isTest: boolean; plan: string }>;
   membership: { planName: string; endsAt: string; contactViewsUsed: number; contactViewLimit: number } | null;
 }
@@ -206,16 +292,26 @@ export async function getUserDetail(userId: string, now = new Date()): Promise<A
       profile: {
         select: {
           id: true, firstName: true, lastName: true, profileCode: true, status: true, hiddenReason: true, publishedAt: true,
-          gender: true, dateOfBirth: true, city: true, showInPreview: true,
-          photos: { where: { status: "LIVE" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], select: { id: true } },
+          ...completenessSelect, pausedAt: true, photoVisibility: true, gender: true, dateOfBirth: true, showInPreview: true,
+          photos: {
+            orderBy: [{ status: "asc" }, { isPrimary: "desc" }, { sortOrder: "asc" }],
+            select: { id: true, status: true, storageKey: true, isPrimary: true, createdAt: true, removedReason: true, removedAt: true },
+          },
         },
       },
       reportsAgainst: {
         orderBy: { createdAt: "desc" },
         take: 50,
-        select: { id: true, reason: true, status: true, details: true, createdAt: true, reporter: { select: { email: true, profile: { select: { profileCode: true } } } } },
+        select: { id: true, reason: true, status: true, details: true, messageText: true, adminNote: true, createdAt: true, reporter: { select: { email: true, profile: { select: { profileCode: true } } } } },
       },
-      _count: { select: { reportsMade: true } },
+      reportsMade: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        select: { id: true, reason: true, status: true, details: true, createdAt: true, reported: { select: { id: true, email: true, profile: { select: { profileCode: true } } } } },
+      },
+      loginEvents: { orderBy: { createdAt: "desc" }, take: 20, select: { id: true, device: true, ip: true, createdAt: true } },
+      adminNotesOn: { orderBy: { createdAt: "desc" }, take: 100, select: { id: true, body: true, createdAt: true, admin: { select: { email: true, status: true } } } },
+      _count: { select: { reportsMade: true, interestsSent: true, interestsReceived: true } },
       orders: {
         orderBy: { createdAt: "desc" },
         take: 20,
@@ -232,6 +328,18 @@ export async function getUserDetail(userId: string, now = new Date()): Promise<A
   if (!u || u.role !== "USER") return null;
   const sub = u.subscriptions[0];
   const p = u.profile;
+  const [plans, accepted, photos] = await Promise.all([
+    plansFor([u.id], now),
+    db.interest.count({ where: { status: "ACCEPTED", OR: [{ senderId: u.id }, { receiverId: u.id }] } }),
+    Promise.all(
+      (p?.photos ?? []).map(async (x) => ({
+        id: x.id, removed: x.status === "REMOVED", removedReason: x.removedReason, removedAt: x.removedAt?.toISOString() ?? null,
+        isPrimary: x.isPrimary, createdAt: x.createdAt.toISOString(), fileExists: (await getStorage().get(fileKey(x.storageKey, "th"))) !== null,
+      })),
+    ),
+  ]);
+  const live = photos.filter((x) => !x.removed);
+  const complete = p ? completenessOf(p) : null;
   return {
     id: u.id,
     email: u.email,
@@ -244,8 +352,17 @@ export async function getUserDetail(userId: string, now = new Date()): Promise<A
     isDemo: u.isDemo,
     createdAt: u.createdAt.toISOString(),
     lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
-    photoId: p?.photos[0]?.id ?? null,
+    photoId: live[0]?.id ?? null,
     paid: Boolean(sub),
+    plan: plans.get(u.id) ?? null,
+    completeness: complete?.percent ?? 0,
+    paused: p?.pausedAt != null,
+    missingSections: complete?.sections.filter((s) => !s.done).map((s) => s.label) ?? [],
+    photoVisibility: p?.photoVisibility ?? null,
+    photos,
+    interests: { sent: u._count.interestsSent, received: u._count.interestsReceived, accepted },
+    logins: u.loginEvents.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() })),
+    notes: u.adminNotesOn.map((n) => ({ id: n.id, body: n.body, adminEmail: n.admin.status === "DELETED" ? "Removed admin" : n.admin.email, createdAt: n.createdAt.toISOString() })),
     profileId: p?.id ?? null,
     blockedReason: u.blockedReason,
     deletedAt: u.deletedAt?.toISOString() ?? null,
@@ -256,16 +373,22 @@ export async function getUserDetail(userId: string, now = new Date()): Promise<A
     dateOfBirth: p?.dateOfBirth.toISOString().slice(0, 10) ?? null,
     city: p?.city ?? null,
     showInPreview: p?.showInPreview ?? false,
-    photoIds: p?.photos.map((x) => x.id) ?? [],
+    photoIds: live.map((x) => x.id),
     reportsAgainst: u.reportsAgainst.map((r) => ({
       id: r.id,
       reason: r.reason,
       status: r.status,
       details: r.details,
+      messageText: r.messageText,
+      adminNote: r.adminNote,
       createdAt: r.createdAt.toISOString(),
       reporter: r.reporter.profile?.profileCode ?? r.reporter.email,
     })),
     reportsMade: u._count.reportsMade,
+    reportsMadeList: u.reportsMade.map((r) => ({
+      id: r.id, reason: r.reason, status: r.status, details: r.details, createdAt: r.createdAt.toISOString(),
+      about: r.reported.profile?.profileCode ?? r.reported.email, aboutUserId: r.reported.id,
+    })),
     orders: u.orders.map((o) => ({
       id: o.id,
       createdAt: o.createdAt.toISOString(),
@@ -323,6 +446,20 @@ export async function softDeleteUser(params: { adminId: string; userId: string; 
   ]);
   revalidateShowcase();
   sendNotification(accountDeletedEmail({ to: u.email, name: u.profile?.firstName ?? "there" }));
+}
+
+/** A private note about a member, for the team only. Notes cannot be edited or deleted from the panel. */
+export async function addMemberNote(params: { adminId: string; userId: string; body: string }): Promise<void> {
+  const u = await memberOrThrow(params.userId);
+  await db.$transaction([
+    db.adminNote.create({ data: { userId: u.id, adminId: params.adminId, body: params.body } }),
+    adminLogCreate({ adminId: params.adminId, action: "NOTE_ADD", targetUserId: u.id, targetLabel: u.profile?.profileCode ?? null }),
+  ]);
+}
+
+/** Opening a member's page shows their private details, so every opening is recorded. */
+export async function logMemberView(adminId: string, u: Pick<AdminUserDetail, "id" | "profileCode">): Promise<void> {
+  await logAdminAction({ adminId, action: "MEMBER_VIEW", targetUserId: u.id, targetLabel: u.profileCode });
 }
 
 export async function resetUserRateLimits(params: { adminId: string; userId: string }): Promise<number> {

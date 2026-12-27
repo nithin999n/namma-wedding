@@ -9,12 +9,15 @@ export function Pagination({
   page,
   pageCount,
   total,
+  what = "profiles",
 }: {
   basePath: string;
   params: Record<string, string | number | undefined>;
   page: number;
   pageCount: number;
   total: number;
+  /** What is being counted. */
+  what?: string;
 }) {
   if (pageCount <= 1) return null;
   const href = (p: number) => {
@@ -33,7 +36,7 @@ export function Pagination({
       </Link>
       <p className="text-center text-sm text-muted-foreground">
         Page {page} of {pageCount}
-        <span className="hidden sm:inline"> · {total} profiles</span>
+        <span className="hidden sm:inline"> · {total} {what}</span>
       </p>
       <Link
         href={href(page + 1)}

@@ -36,43 +36,24 @@ async function Log({ searchParams }: { searchParams: PageProps<"/admin/log">["se
         <button type="submit" className="h-11 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-maroon-deep">Show</button>
         <p className="ml-auto text-sm text-muted-foreground" role="status">{nf.format(r.total)} entr{r.total === 1 ? "y" : "ies"}</p>
       </form>
-      <div className="overflow-x-auto rounded-2xl border bg-card">
-        <table className="w-full min-w-[48rem] text-left text-sm">
-          <thead>
-            <tr className="border-b bg-secondary/60">
-              <th scope="col" className="px-4 py-3 font-semibold">When (IST)</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Admin</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Action</th>
-              <th scope="col" className="px-4 py-3 font-semibold">On</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {r.items.map((e) => (
-              <tr key={e.id} className="border-b align-top last:border-0">
-                <td className="px-4 py-3 whitespace-nowrap">{dateTime(e.createdAt)}</td>
-                <td className="px-4 py-3">{e.adminEmail}</td>
-                <td className="px-4 py-3 font-semibold">{e.actionLabel}</td>
-                <td className="px-4 py-3">
-                  {e.targetUserId ? (
-                    <Link href={`/admin/users/${e.targetUserId}`} className="text-primary hover:underline">
-                      {e.targetProfileCode ?? e.targetEmail ?? "Member"}
-                    </Link>
-                  ) : null}
-                  {e.targetLabel && e.targetLabel !== e.targetProfileCode ? <span className="block text-xs text-muted-foreground">{e.targetLabel}</span> : null}
-                </td>
-                <td className="px-4 py-3 text-foreground/80">{e.detail ?? "—"}</td>
-              </tr>
-            ))}
-            {r.items.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">Nothing recorded yet.</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-      <Pagination basePath="/admin/log" params={{ action: f.action }} page={r.page} pageCount={r.pageCount} total={r.total} />
+      <ul className="divide-y rounded-2xl border bg-card text-sm">
+        {r.items.map((e) => (
+          <li key={e.id} className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.8fr)]">
+            <span className="text-muted-foreground md:text-foreground">{dateTime(e.createdAt)}</span>
+            <span className="font-semibold">{e.actionLabel}</span>
+            <span className="break-all text-foreground/80">{e.adminEmail}</span>
+            <span className="min-w-0">
+              {e.targetUserId ? (
+                <Link href={`/admin/users/${e.targetUserId}`} className="text-primary hover:underline">{e.targetProfileCode ?? e.targetEmail ?? "Member"}</Link>
+              ) : null}
+              {e.targetLabel && e.targetLabel !== e.targetProfileCode ? <span className="block text-xs break-words text-muted-foreground">{e.targetLabel}</span> : null}
+            </span>
+            <span className="break-words text-foreground/80">{e.detail ?? ""}</span>
+          </li>
+        ))}
+        {r.items.length === 0 ? <li className="px-4 py-10 text-center text-muted-foreground">Nothing recorded yet.</li> : null}
+      </ul>
+      <Pagination basePath="/admin/log" params={{ action: f.action }} page={r.page} pageCount={r.pageCount} total={r.total} what="entries" />
     </>
   );
 }
@@ -82,7 +63,7 @@ export default function AdminLogPage(props: PageProps<"/admin/log">) {
     <>
       <div>
         <h1 className="text-4xl font-semibold">Action log</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Who did what, and when: hides, blocks, warnings, deletions, photo removals, plan edits, limit resets, member data downloads and team changes.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Who did what, and when, including opening a member&apos;s details and every download. Entries cannot be changed or deleted here.</p>
       </div>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-muted" aria-hidden="true" />}>
         <Log searchParams={props.searchParams} />

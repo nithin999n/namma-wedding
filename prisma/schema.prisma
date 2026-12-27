@@ -22,7 +22,7 @@ datasource db {
 enum Role {
   USER
   ADMIN
-  SUPER_ADMIN // an admin who also manages the team and sees / downloads full member data
+  SUPER_ADMIN // an admin who also manages the team and the plans, and downloads data (CSV)
 }
 
 enum UserStatus {
@@ -175,6 +175,13 @@ enum NotificationType {
   PROFILE_VIEWED
   MEMBERSHIP_EXPIRING
   MEMBERSHIP_EXPIRED
+  // For the team (the bell in /admin): one row per admin, so each has their own read state.
+  ADMIN_REPORT
+  ADMIN_AUTO_HIDDEN
+  ADMIN_NEW_MEMBER
+  ADMIN_PAYMENT
+  ADMIN_PAYMENT_FAILED
+  ADMIN_NEW_DEVICE
 }
 
 enum ReportStatus {
@@ -253,6 +260,15 @@ model User {
   notifications  Notification[] @relation("NotificationOwner")
   visitsMade     ProfileVisit[] @relation("VisitViewer")
   visitsReceived ProfileVisit[] @relation("VisitViewed")
+
+  // Logins, and the admin area's second step
+  loginEvents   LoginEvent[]
+  adminSessions AdminSession[]
+  twoFactor     AdminTwoFactor?
+  backupCodes   AdminBackupCode[]
+  adminDevices  AdminDevice[]
+  adminNotes    AdminNote[]       @relation("NoteAuthor")
+  adminNotesOn  AdminNote[]       @relation("NoteSubject")
 
   @@index([status, createdAt])
   @@index([role])
@@ -749,6 +765,8 @@ model ProfileVisit {
 model AdminAction {
   id           String   @id @default(cuid())
   adminId      String
+  /// The admin's email at the time, so the log still says who it was after that login is removed.
+  adminEmail   String?  @db.VarChar(191)
   /// e.g. PROFILE_HIDE, USER_DELETE, PLAN_UPDATE (see src/server/services/admin-log.service.ts)
   action       String   @db.VarChar(40)
   targetUserId String?
@@ -764,4 +782,94 @@ model AdminAction {
   @@index([createdAt])
   @@index([adminId, createdAt])
   @@index([targetUserId, createdAt])
+}
+
+/// One per admin login. The session cookie carries this id; the server decides here whether the second step is
+/// done (verifiedAt) and whether the session is still in use (it ends after 30 minutes without activity).
+model AdminSession {
+  id           String    @id @default(cuid())
+  userId       String
+  /// During the first setup only: the new authenticator secret (encrypted). Tied to this login, so nobody else who
+  /// starts a setup can know the secret that ends up being used.
+  setupSecret  String?   @db.VarChar(255)
+  /// The authenticator (or backup) code was accepted. Until then no admin page or API works.
+  verifiedAt   DateTime?
+  lastActiveAt DateTime  @default(now())
+  endedAt      DateTime?
+  ip           String?   @db.VarChar(64)
+  device       String?   @db.VarChar(120)
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// Google Authenticator (TOTP) for an admin. Exists only once the first code was confirmed.
+model AdminTwoFactor {
+  userId       String   @id
+  /// AES-256-GCM with TOTP_ENCRYPTION_KEY, bound to this user id.
+  secret       String   @db.VarChar(255)
+  /// The 30-second step of the last accepted code: that code and older ones are refused.
+  lastUsedStep Int?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Ten one-time codes for when the phone is lost. Only a keyed hash is stored.
+model AdminBackupCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @db.VarChar(64)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+}
+
+/// Browsers an admin has logged in from (a random cookie, stored hashed). A new one triggers an email.
+model AdminDevice {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @db.VarChar(64)
+  label       String?  @db.VarChar(120)
+  ip          String?  @db.VarChar(64)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tokenHash])
+}
+
+/// Successful logins (members and admins), shown to the team on the member page.
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  ip        String?  @db.VarChar(64)
+  /// "Chrome on Android"
+  device    String?  @db.VarChar(120)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// The team's private notes about a member. Never shown to the member.
+model AdminNote {
+  id        String   @id @default(cuid())
+  userId    String
+  adminId   String
+  body      String   @db.VarChar(2000)
+  createdAt DateTime @default(now())
+
+  user  User @relation("NoteSubject", fields: [userId], references: [id], onDelete: Cascade)
+  admin User @relation("NoteAuthor", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([adminId])
 }

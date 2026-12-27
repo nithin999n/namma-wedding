@@ -13,6 +13,7 @@ then (PayU code, security headers, error pages, SEO, polish).
 | `APP_URL` | `https://nammawedding.com` | Exactly this: https, no `www`, no trailing slash. Used in emails, PayU return URLs, the sitemap, canonical links and share images. |
 | `DATABASE_URL` | (written by `create-database.sh`) | The `namma_app` MySQL user, never root. |
 | `JWT_SECRET` | (written by `create-database.sh`) | Must differ from the laptop's. |
+| `TOTP_ENCRYPTION_KEY` **new** | (written by `create-database.sh`; run it again **before** the next deploy, `update.sh` stops without it) | Encrypts the admins' authenticator secrets. Must differ from the laptop's. Never change it, and keep a copy with your other secrets: with another key every admin has to set up the authenticator again. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | Gmail: `smtp.gmail.com`, `465`, the Gmail address, the app password | In production the site **cannot** register anyone without working SMTP (no console fallback). |
 | `STORAGE_DRIVER` | `local` | |
 | `UPLOAD_DIR` | `/var/lib/nammawedding/uploads` | Outside the code folder, so deploys never delete photos. |
@@ -55,9 +56,10 @@ rolls back by itself if the new version does not answer.
 | `20261215090000_live_profiles_no_preapproval` | Profiles and photos go live without pre-approval; member reports (from the previous release, if not yet deployed). |
 | `20261215120000_showcase_phone_admin_log` | Public preview settings on `Profile` (off for everyone), `User.isDemo` (set for `@example.test` accounts), `User.phoneVerifiedAt`, a unique index on `User.phone`, and the `AdminAction` log table. **If two accounts share a phone number**, the newer account's number is cleared first (the oldest keeps it); check with the query below before deploying. |
 | `20261227120000_super_admin_role` | Adds the `SUPER_ADMIN` role and makes every existing admin a super admin. After this, rolling the code back to an older release stops those logins working (older code does not know the role) until you deploy forward again. |
+| `20261227180000_admin_two_factor_and_panel` | Admin authenticator (sessions, secrets, backup codes, known devices), login history, private notes, new bell entries; keeps the admin's email on each `AdminAction`. Every admin is logged out by this release and sets up the authenticator at the next login. |
 
 Earlier migrations (`init`, `plan_badge_and_feature_flags`, `profile_consent`) should already be applied.
-All six use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as
+All of them use the exact table names (`Order`, `Profile`, …): MySQL on Linux treats `order` and `Order` as
 different tables, and this was checked for every migration.
 
 ## 3. Nginx (security headers moved into the app)

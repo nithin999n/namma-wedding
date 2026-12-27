@@ -137,7 +137,7 @@ sudo bash ~/deploy/create-database.sh
 
 This creates the `namma_wedding` database and a **dedicated MySQL user `namma_app`** (only allowed on this
 database, only from this server) with a random 41-character password. It writes the connection string and
-a random `JWT_SECRET` into `/var/www/nammawedding/shared/.env`. No password is shown on screen. The SQL it
+a random `JWT_SECRET` and `TOTP_ENCRYPTION_KEY` (for the admins' authenticator) into `/var/www/nammawedding/shared/.env`. No password is shown on screen. The SQL it
 runs is in `deploy/mysql-create-user.sql`. Every step prints a ✔ line and the script ends with a list of
 the settings in the file (names only); if the `.env` already exists, its other values are kept. It ends
 with `✔ Done` or a list of values still to fill in. If it stops, the last `✖` line says why.
@@ -229,7 +229,7 @@ sudo nginx -t && sudo systemctl reload nginx
 - https://nammawedding.com loads with a padlock.
 - http://nammawedding.com and https://www.nammawedding.com both end up at https://nammawedding.com.
 - Register a test account: the OTP email arrives (check Spam the first time).
-- Log in as admin → you land on `/admin`.
+- Log in as admin → scan the QR code with Google Authenticator, save the backup codes → you land on `/admin`.
 - Backups: `sudo /usr/local/sbin/nammawedding-backup-mysql`. It prints one line for the database and one for
   the photos. Then check `sudo ls -lh /var/backups/nammawedding/mysql` and `sudo ls /var/backups/nammawedding/photos`.
   The nightly runs log to `/var/log/nammawedding-backup.log`.
@@ -371,13 +371,15 @@ yet stays open, so Paytm's retry is checked again.
 ## Troubleshooting
 
 **`npm ci` / `prisma generate` says `DATABASE_URL` is missing:** run
-`sudo bash ~/deploy/create-database.sh` (it adds `DATABASE_URL` and `JWT_SECRET` without touching the
+`sudo bash ~/deploy/create-database.sh` (it adds `DATABASE_URL`, `JWT_SECRET` and `TOTP_ENCRYPTION_KEY` without touching the
 other values). If you created the `.env` yourself with `sudo nano`, it belongs to root and the app user
 cannot read it; the script fixes the owner, or by hand:
 `sudo chown nammawedding:nammawedding /var/www/nammawedding/shared/.env && sudo chmod 600 /var/www/nammawedding/shared/.env`.
 
 | Problem | Check |
 |---|---|
+| Admin lost their phone and has no backup codes | Another super admin: **Team → Reset authenticator**. Otherwise `sudo -iu nammawedding`, `cd /var/www/nammawedding/current`, `npm run admin:reset-2fa -- <admin email>`. |
+| Admin login says "not set up on the server yet" | `TOTP_ENCRYPTION_KEY` is missing from the `.env`: run `sudo bash ~/deploy/create-database.sh`, then deploy again. |
 | `502 Bad Gateway` | App not running: `sudo -iu nammawedding pm2 status` / `pm2 logs`. |
 | Checkout says "We could not reach the payment gateway" (Paytm) | `pm2 logs` shows `[payments] paytm could not start order … refused: <code> <message>`. Check `PAYTM_MID`, `PAYTM_MERCHANT_KEY`, `PAYTM_WEBSITE` and `PAYTM_MODE` belong together (live keys with `DEFAULT` and `live`), then run `npm run paytm:check` and send its output to Paytm support. |
 | Certbot fails | DNS not pointing yet (`nslookup`), or port 80 closed in the Lightsail firewall. |

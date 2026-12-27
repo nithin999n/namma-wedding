@@ -45,7 +45,7 @@ export async function changePassword(user: AuthUser, currentPassword: string, ne
   // Any reset code still waiting is no longer needed.
   await db.otp.updateMany({ where: { userId: user.id, purpose: "PASSWORD_RESET", consumedAt: null }, data: { consumedAt: new Date() } });
   sendNotification(passwordChangedEmail({ to: updated.email, name: await firstNameOf(user.id), keptThisDevice: true }));
-  return { token: await signSession({ sub: updated.id, role: updated.role, tv: updated.tokenVersion }) };
+  return { token: await signSession({ sub: updated.id, role: updated.role, tv: updated.tokenVersion, sid: user.sessionId }) };
 }
 
 // ─── Email ───────────────────────────────────────────────────
@@ -264,6 +264,8 @@ export async function deleteMyAccount(user: AuthUser, password: string): Promise
     db.notification.deleteMany({ where: { userId: u.id } }),
     db.shortlist.deleteMany({ where: { OR: [{ ownerId: u.id }, { targetId: u.id }] } }),
     db.otp.deleteMany({ where: { userId: u.id } }),
+    db.loginEvent.deleteMany({ where: { userId: u.id } }),
+    db.adminNote.deleteMany({ where: { userId: u.id } }),
     // Interests waiting for them are closed; nobody can reply to a deleted member.
     db.interest.updateMany({ where: { OR: [{ senderId: u.id }, { receiverId: u.id }], status: "PENDING" }, data: { status: "WITHDRAWN" } }),
     db.subscription.updateMany({ where: { userId: u.id, status: "ACTIVE" }, data: { status: "CANCELLED" } }),

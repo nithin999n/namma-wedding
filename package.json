@@ -20,6 +20,7 @@
     "test:e2e:account": "tsx tests/e2e/account.e2e.mts",
     "test:e2e:logout": "tsx tests/e2e/logout.e2e.mts",
     "test:e2e:superadmin": "tsx tests/e2e/super-admin.e2e.mts",
+    "test:e2e:2fa": "tsx tests/e2e/two-factor.e2e.mts",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -27,7 +28,8 @@
     "db:seed:prod": "prisma db seed -- --no-demo",
     "db:studio": "prisma studio",
     "brand:assets": "node scripts/generate-brand-assets.mjs",
-    "paytm:check": "tsx scripts/paytm-check.mts"
+    "paytm:check": "tsx scripts/paytm-check.mts",
+    "admin:reset-2fa": "tsx scripts/reset-2fa.mts"
   },
   "dependencies": {
     "@prisma/adapter-mariadb": "^7.10.1",
@@ -45,6 +47,7 @@
     "next": "16.5.1",
     "nodemailer": "^10.6.6",
     "paytmchecksum": "1.5.1",
+    "qrcode-generator": "^2.0.4",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
-import { isAdminRole } from "@/lib/roles";
 import { MAX_PHOTOS, type PhotoSize } from "@/lib/photo-rules";
 import type { AuthUser } from "@/server/auth/session";
 import { getStorage } from "@/server/providers/storage";
@@ -15,7 +14,9 @@ import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.servi
 import { getActiveSubscription } from "@/server/services/membership.service";
 import { logAdminAction } from "@/server/services/admin-log.service";
 import { revalidateShowcase } from "@/server/services/showcase.service";
-import type { PhotoStatus, PhotoVisibility, ProfileStatus } from "@/generated/prisma/client";
+import type { PhotoTab } from "@/lib/validation/admin";
+import { REPORT_REASON_LABELS } from "@/lib/validation/report";
+import type { PhotoStatus, PhotoVisibility, Prisma, ProfileStatus } from "@/generated/prisma/client";
 
 // ─── Files ───────────────────────────────────────────────────
 
@@ -224,13 +225,13 @@ const opposite = (g: "MALE" | "FEMALE") => (g === "MALE" ? "FEMALE" : "MALE");
 
 /**
  * Who may see a photo:
- * - its owner (any status) and admins
+ * - its owner (any status). Admins use their own route (/api/v1/admin/photos), which needs the authenticator step.
  * - other members: only a LIVE photo (not removed by the team) of a profile they can see in search (live,
  *   active account, opposite gender), and for "paid members only" profiles only while they have a paid membership.
  * Everything else is answered as "not found", so photo ids cannot be probed.
  */
 async function mayView(viewer: AuthUser, photo: { status: string; profile: { userId: string; status: string; pausedAt: Date | null; gender: "MALE" | "FEMALE"; photoVisibility: PhotoVisibility; user: { status: string } } }): Promise<boolean> {
-  if (isAdminRole(viewer.role) || photo.profile.userId === viewer.id) return true;
+  if (photo.profile.userId === viewer.id) return true;
   if (photo.status !== "LIVE") return false;
   const p = photo.profile;
   if (p.status !== "LIVE" || p.pausedAt !== null || p.user.status !== "ACTIVE") return false;
@@ -259,9 +260,24 @@ export async function readPhoto(viewer: AuthUser, photoId: string, size: PhotoSi
 
 // ─── Admin: spot-check new photos, remove with a reason ──────
 
+/** Any member's photo for an admin: private and removed ones too, while the file exists. */
+export async function readPhotoForAdmin(photoId: string, size: PhotoSize): Promise<Buffer> {
+  const photo = await db.photo.findUnique({ where: { id: photoId }, select: { storageKey: true } });
+  const data = photo ? await getStorage().get(fileKey(photo.storageKey, size)) : null;
+  if (!data) throw new AppError(ErrorCode.NOT_FOUND, "Photo not found.", 404);
+  return data;
+}
+
 export interface NewPhoto {
   id: string;
+  userId: string;
   createdAt: string;
+  removed: boolean;
+  removedReason: string | null;
+  /** "Paid members only" */
+  privateToPaid: boolean;
+  /** Reasons of the member's open reports. */
+  openReports: string[];
   isPrimary: boolean;
   profileId: string;
   profileCode: string;
@@ -273,17 +289,55 @@ export interface NewPhoto {
 
 /** Newest live photos first, so the team can spot-check what members add. Admin-only data. */
 export async function listNewPhotos(limit = 48): Promise<NewPhoto[]> {
+  return photoRows({ status: "LIVE", profile: { user: { status: { not: "DELETED" } } } }, 0, limit);
+}
+
+export const PHOTOS_PAGE_SIZE = 24;
+const NEW_PHOTO_DAYS = 7;
+
+/**
+ * /admin/photos: every member photo, newest first. "Reported" shows the live photos of members with an open report
+ * (members report a profile, not one picture). "Removed" shows the ones the team took down.
+ */
+export async function photoGallery(tab: PhotoTab, page: number, now = new Date()) {
+  const member = { user: { status: { not: "DELETED" as const } } };
+  const wheres: Record<PhotoTab, Prisma.PhotoWhereInput> = {
+    all: { status: "LIVE", profile: member },
+    new: { status: "LIVE", createdAt: { gte: new Date(now.getTime() - NEW_PHOTO_DAYS * 86_400_000) }, profile: member },
+    reported: { status: "LIVE", profile: { user: { ...member.user, reportsAgainst: { some: { status: "OPEN" } } } } },
+    removed: { status: "REMOVED", profile: member },
+  };
+  const [all, fresh, reported, removed, items] = await Promise.all([
+    db.photo.count({ where: wheres.all }), db.photo.count({ where: wheres.new }), db.photo.count({ where: wheres.reported }), db.photo.count({ where: wheres.removed }),
+    photoRows(wheres[tab], (page - 1) * PHOTOS_PAGE_SIZE, PHOTOS_PAGE_SIZE),
+  ]);
+  const counts: Record<PhotoTab, number> = { all, new: fresh, reported, removed };
+  return { items, counts, total: counts[tab], page, pageCount: Math.max(1, Math.ceil(counts[tab] / PHOTOS_PAGE_SIZE)) };
+}
+
+async function photoRows(where: Prisma.PhotoWhereInput, skip: number, take: number): Promise<NewPhoto[]> {
   const rows = await db.photo.findMany({
-    where: { status: "LIVE", profile: { user: { status: { not: "DELETED" } } } },
-    orderBy: { createdAt: "desc" },
-    take: limit,
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip,
+    take,
     select: {
-      id: true, createdAt: true, isPrimary: true,
-      profile: { select: { id: true, profileCode: true, firstName: true, lastName: true, gender: true, status: true, user: { select: { email: true } } } },
+      id: true, createdAt: true, isPrimary: true, status: true, removedReason: true,
+      profile: {
+        select: {
+          id: true, userId: true, profileCode: true, firstName: true, lastName: true, gender: true, status: true, photoVisibility: true,
+          user: { select: { email: true, reportsAgainst: { where: { status: "OPEN" }, select: { reason: true } } } },
+        },
+      },
     },
   });
   return rows.map((r) => ({
     id: r.id,
+    userId: r.profile.userId,
+    removed: r.status === "REMOVED",
+    removedReason: r.removedReason,
+    privateToPaid: r.profile.photoVisibility === "PAID_MEMBERS",
+    openReports: [...new Set(r.profile.user.reportsAgainst.map((x) => REPORT_REASON_LABELS[x.reason]))],
     createdAt: r.createdAt.toISOString(),
     isPrimary: r.isPrimary,
     profileId: r.profile.id,

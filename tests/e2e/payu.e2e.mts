@@ -14,6 +14,7 @@
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
 import { db } from "../../src/server/db";
+import { adminSession, removeTestAdmins } from "./test-admin.mjs";
 import { payuRequestHash, payuResponseHash } from "../../src/server/providers/payment/payu-hash";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -193,7 +194,7 @@ const page1 = await (await fetch(`${BASE}/checkout/${o1.orderId}`, { headers: { 
 check("receipt shows the PayU payment ID that paid, and no GST", page1.includes("Payment successful") && page1.includes(`${paidId} (PayU)`) && !/GST/i.test(page1));
 
 section("Admin");
-const admin = await login(process.env.ADMIN_EMAIL ?? "", process.env.ADMIN_PASSWORD ?? "");
+const admin = await adminSession();
 const adminRes = await fetch(`${BASE}/api/v1/admin/payments`, { headers: { cookie: admin } });
 const rows = ((await adminRes.json()) as { data: { items: Array<Record<string, unknown>> } }).data.items;
 const row1 = rows.find((r) => r.orderId === o1.orderId);
@@ -209,6 +210,7 @@ const memberRes = await fetch(`${BASE}/api/v1/admin/payments`, { headers: { cook
 check("members cannot read the admin payments list", memberRes.status === 403, String(memberRes.status));
 
 await cleanup();
+await removeTestAdmins();
 await db.$disconnect();
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll PayU checks passed");
 process.exit(failures ? 1 : 0);

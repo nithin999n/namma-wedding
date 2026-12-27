@@ -2,7 +2,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { db } from "@/server/db";
 import { AppError } from "@/server/http";
-import { ErrorCode, type PublicUser } from "@/lib/api-types";
+import { ErrorCode, type AuthSuccess, type PublicUser } from "@/lib/api-types";
 import type { LoginInput, RegisterInput, ResetPasswordInput } from "@/lib/validation/auth";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "@/server/auth/password";
 import { signSession } from "@/server/auth/jwt";
@@ -10,6 +10,10 @@ import { issueOtp, otpCooldownRemaining, verifyOtp } from "@/server/services/otp
 import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.service";
 import { Prisma } from "@/generated/prisma/client";
 import { business } from "@/lib/site";
+import { isAdminRole } from "@/lib/roles";
+import type { RequestInfo } from "@/server/request-info";
+import { startAdminSession } from "@/server/services/two-factor.service";
+import { notifyTeam } from "@/server/services/admin-notification.service";
 import { sendNotification } from "@/server/providers/email";
 import { smsEnabled } from "@/server/providers/sms";
 import { passwordChangedEmail, welcomeEmail } from "@/server/emails/notification-emails";
@@ -44,9 +48,34 @@ function toPublicUser(u: UserRow): PublicUser {
   };
 }
 
-async function sessionFor(u: UserRow): Promise<{ user: PublicUser; token: string }> {
-  const token = await signSession({ sub: u.id, role: u.role, tv: u.tokenVersion });
-  return { user: toPublicUser(u), token };
+type SignedIn = AuthSuccess & { token: string };
+
+/**
+ * A session for an account whose password (or email code) was just proven. Members are logged in; admins only get
+ * a session for the authenticator step, and count as logged in after it (completeAdminLogin).
+ */
+async function sessionFor(u: UserRow, info: RequestInfo): Promise<SignedIn> {
+  const claims = { sub: u.id, role: u.role, tv: u.tokenVersion };
+  if (isAdminRole(u.role)) {
+    const { sessionId, twoFactor } = await startAdminSession(u.id, info);
+    return { user: toPublicUser(u), token: await signSession({ ...claims, sid: sessionId }), twoFactor };
+  }
+  await db.$transaction([
+    db.user.update({ where: { id: u.id }, data: { lastLoginAt: new Date() } }),
+    db.loginEvent.create({ data: { userId: u.id, ip: info.ip, device: info.device } }),
+  ]);
+  return { user: toPublicUser(u), token: await signSession(claims) };
+}
+
+/** The bell in /admin: someone has joined (their email is proven). */
+async function tellTeamAboutNewMember(userId: string): Promise<void> {
+  const p = await db.profile.findUnique({ where: { userId }, select: { firstName: true, lastName: true, profileCode: true } });
+  await notifyTeam({
+    type: "ADMIN_NEW_MEMBER",
+    title: p ? `New member: ${p.firstName} ${p.lastName} (${p.profileCode})` : "New member",
+    link: `/admin/users/${userId}`,
+    dedupeKey: `new-member:${userId}`,
+  });
 }
 
 function newProfileCode(): string {
@@ -184,7 +213,7 @@ async function createUserWithProfile(
 
 // ─── Email verification ─────────────────────────────────────
 
-export async function verifyEmail(email: string, code: string): Promise<{ user: PublicUser; token: string }> {
+export async function verifyEmail(email: string, code: string, info: RequestInfo): Promise<SignedIn> {
   const user = await db.user.findUnique({ where: { email }, select: { id: true, status: true } });
   if (!user || user.status !== "PENDING_VERIFICATION") {
     // Same answer for "no such account" and "already verified" — no account probing.
@@ -195,11 +224,12 @@ export async function verifyEmail(email: string, code: string): Promise<{ user: 
 
   const updated = await db.user.update({
     where: { id: user.id },
-    data: { status: "ACTIVE", emailVerifiedAt: new Date(), lastLoginAt: new Date() },
+    data: { status: "ACTIVE", emailVerifiedAt: new Date() },
     select: publicUserSelect,
   });
   sendNotification(welcomeEmail({ to: updated.email, name: updated.profile?.firstName ?? "there" }));
-  return sessionFor(updated);
+  await tellTeamAboutNewMember(updated.id);
+  return sessionFor(updated, info);
 }
 
 /** Always resolves silently unless the caller hit the resend cooldown. */
@@ -219,7 +249,7 @@ export async function resendVerification(email: string): Promise<void> {
 
 // ─── Login / logout ─────────────────────────────────────────
 
-export async function login(input: LoginInput): Promise<{ user: PublicUser; token: string }> {
+export async function login(input: LoginInput, info: RequestInfo): Promise<SignedIn> {
   const user = await db.user.findUnique({
     where: { email: input.email },
     select: { ...publicUserSelect, passwordHash: true },
@@ -243,12 +273,7 @@ export async function login(input: LoginInput): Promise<{ user: PublicUser; toke
     throw new AppError(ErrorCode.EMAIL_NOT_VERIFIED, "Please verify your email to continue.", 403);
   }
 
-  const updated = await db.user.update({
-    where: { id: user.id },
-    data: { lastLoginAt: new Date() },
-    select: publicUserSelect,
-  });
-  return sessionFor(updated);
+  return sessionFor(user, info);
 }
 
 /** Invalidates every token issued to this user (all devices). */
@@ -296,6 +321,7 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
     },
   });
   sendNotification(passwordChangedEmail({ to: changed.email, name: changed.profile?.firstName ?? "there" }));
+  if (user.status === "PENDING_VERIFICATION") await tellTeamAboutNewMember(user.id);
 }
 
 // ─── Me ─────────────────────────────────────────────────────

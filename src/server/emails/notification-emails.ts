@@ -15,12 +15,15 @@ function build(params: {
   /** Shown highlighted (e.g. a rejection reason). Plain text; escaped here. */
   highlight?: string;
   button?: { label: string; path: string };
+  /** Shown after the highlight. */
+  after?: string[];
 }): EmailMessage {
-  const { recipient, subject, paragraphs, highlight, button } = params;
+  const { recipient, subject, paragraphs, highlight, button, after = [] } = params;
   const url = button ? `${siteUrl()}${button.path}` : null;
 
   const textParts = [`Namaskara ${recipient.name},`, ...paragraphs];
   if (highlight) textParts.push(highlight);
+  textParts.push(...after);
   if (button && url) textParts.push(`${button.label}: ${url}`);
   textParts.push(helpText, "— Team Nammawedding");
 
@@ -29,6 +32,7 @@ function build(params: {
     highlight
       ? `<p style="margin:0 0 16px;padding:12px 14px;background:#fbf3e6;border-left:3px solid #b8892e;border-radius:4px">${escapeHtml(highlight).replace(/\n/g, "<br>")}</p>`
       : "",
+    ...after.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`),
     button && url ? emailButton(button.label, url) : "",
   ].join("\n          ");
 
@@ -108,18 +112,6 @@ export function accountDeletedEmail(r: Recipient): EmailMessage {
   });
 }
 
-/** An admin blocked the profile and the account. */
-export function accountBlockedEmail(r: Recipient & { profileCode: string }): EmailMessage {
-  return build({
-    recipient: r,
-    subject: "Your Nammawedding account has been blocked",
-    paragraphs: [
-      `Our team has blocked your account and profile ${r.profileCode} because it appears to break our Terms of Use. You have been signed out, and your profile is no longer shown to members.`,
-      `If you think this is a mistake, please reply to this email or write to ${business.supportEmail} with your profile ID.`,
-    ],
-  });
-}
-
 /** The profile is shown to members again after being hidden or blocked. */
 export function profileRestoredEmail(r: Recipient & { profileCode: string; live: boolean }): EmailMessage {
   return build({
@@ -166,7 +158,7 @@ export function profileReportedEmail(p: {
         : "It is still live. Please check it from the reports queue.",
     ],
     highlight: p.details ?? undefined,
-    button: { label: "Open reports queue", path: "/admin#reports" },
+    button: { label: "Open reports queue", path: `/admin/moderation?report=${p.profileCode}` },
   });
 }
 
@@ -302,5 +294,56 @@ export function accountSelfDeletedEmail(r: Recipient): EmailMessage {
       "Thank you for trying Nammawedding. You are welcome to register again any time.",
       `If you did not do this, please contact us right away at ${business.supportEmail}.`,
     ],
+  });
+}
+
+// ─── Admin logins ────────────────────────────────────────────
+
+/** An admin logged in from a browser we have not seen before. */
+export function adminNewDeviceEmail(r: Recipient & { device: string; ip: string; when: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "New device signed in to the Nammawedding admin panel",
+    paragraphs: ["Your admin login was just used on a device we have not seen before:"],
+    highlight: `${r.device}\nIP address: ${r.ip}\n${r.when} (IST)`,
+    button: { label: "Check my logins", path: "/admin/security" },
+    after: ["If this was you, there is nothing to do. If not, change your password at once with \"Forgot password\" (it signs out every device) and tell a super admin."],
+  });
+}
+
+export function twoFactorResetEmail(r: Recipient): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your admin authenticator was reset",
+    paragraphs: [
+      "The authenticator app and backup codes for your Nammawedding admin login were removed, and you were logged out everywhere.",
+      "At your next login you will be asked to scan a new QR code. If you did not expect this, change your password and tell a super admin straight away.",
+    ],
+    button: { label: "Log in", path: "/login" },
+  });
+}
+
+/** The team disabled a member's account. The reason is written for the member. */
+export function accountDisabledEmail(r: Recipient & { profileCode: string | null; reason: string }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding account has been disabled",
+    paragraphs: [
+      `Our team has disabled your account${r.profileCode ? ` (${r.profileCode})` : ""}. Your profile is no longer shown to members and you cannot log in for now. The reason:`,
+    ],
+    highlight: r.reason,
+    after: [`If you think this is a mistake, please reply to this email or write to ${business.supportEmail}.`],
+  });
+}
+
+export function accountActivatedEmail(r: Recipient & { profileCode: string | null; live: boolean }): EmailMessage {
+  return build({
+    recipient: r,
+    subject: "Your Nammawedding account is active again",
+    paragraphs: [
+      `Your account${r.profileCode ? ` (${r.profileCode})` : ""} is active again and you can log in as before.`,
+      r.live ? "Your profile is live: members can find you in search and matches." : "Your profile is not shown in search at the moment. Log in to see its status.",
+    ],
+    button: { label: "Log in", path: "/login" },
   });
 }

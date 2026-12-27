@@ -16,6 +16,8 @@ export interface SessionClaims {
   sub: string; // user id
   role: AppRole;
   tv: number; // user.tokenVersion at issue time
+  /** Admins only: the AdminSession row that says whether the second step is done and the session still in use. */
+  sid?: string;
 }
 
 function secretKey(): Uint8Array {
@@ -27,7 +29,7 @@ function secretKey(): Uint8Array {
 }
 
 export async function signSession(claims: SessionClaims): Promise<string> {
-  return new SignJWT({ role: claims.role, tv: claims.tv })
+  return new SignJWT({ role: claims.role, tv: claims.tv, ...(claims.sid ? { sid: claims.sid } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.sub)
     .setIssuer(ISSUER)
@@ -51,7 +53,7 @@ export async function verifySession(token: string | undefined | null): Promise<S
     if (typeof payload.sub !== "string" || !isAppRole(role) || typeof tv !== "number") {
       return null;
     }
-    return { sub: payload.sub, role, tv };
+    return { sub: payload.sub, role, tv, ...(typeof payload.sid === "string" ? { sid: payload.sid } : {}) };
   } catch {
     return null;
   }

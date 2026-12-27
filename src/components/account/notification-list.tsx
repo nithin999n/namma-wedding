@@ -11,7 +11,7 @@ import { timeAgo } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { NotificationItem } from "@/server/services/notification.service";
 
-const ICONS: Record<NotificationItem["type"], LucideIcon> = {
+const ICONS: Partial<Record<NotificationItem["type"], LucideIcon>> = {
   INTEREST_RECEIVED: HeartIcon,
   INTEREST_ACCEPTED: HeartHandshakeIcon,
   NEW_MESSAGE: MessageCircleIcon,

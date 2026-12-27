@@ -10,6 +10,7 @@
  */
 import "dotenv/config";
 import { db } from "../../src/server/db";
+import { adminSession, removeTestAdmins } from "./test-admin.mjs";
 import { toFormValues } from "../../src/lib/profile-form-values";
 import type { MyProfile } from "../../src/server/services/profile.service";
 
@@ -103,7 +104,7 @@ const c = {
   r3: await session("r3"),
   r4: await session("r4"),
   woman: await session("woman"),
-  admin: await session("admin"),
+  admin: await adminSession(),
 };
 const myForm = async () => {
   const own = await call<{ profile: MyProfile }>(c.target, "GET", "/me/profile");
@@ -203,6 +204,7 @@ check("hiding a draft: refused (it is not shown anyway)", (await call(c.admin, "
 await db.profile.update({ where: { id: T.id }, data: { status: "LIVE", publishedAt: new Date() } });
 
 await reset();
+await removeTestAdmins();
 await db.$disconnect();
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll moderation checks passed");
 process.exit(failures ? 1 : 0);

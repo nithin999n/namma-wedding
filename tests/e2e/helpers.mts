@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { db } from "../../src/server/db";
+import { removeTestAdmins } from "./test-admin.mjs";
 
 export const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 if (process.env.NODE_ENV === "production" || /nammawedding\.com/.test(BASE)) {
@@ -28,6 +29,7 @@ export function check(label: string, cond: boolean, detail = ""): void {
 export const section = (t: string) => console.log(`\n── ${t}`);
 export async function finish(name: string): Promise<never> {
   console.log(failures ? `\n${failures} check(s) FAILED in ${name}` : `\nAll ${name} checks passed`);
+  await removeTestAdmins();
   await db.$disconnect();
   process.exit(failures ? 1 : 0);
 }
@@ -49,7 +51,7 @@ export async function session(email: string, password?: string): Promise<string>
   if (!r.cookie) throw new Error(`Could not log in as ${email} (${r.status} ${r.code})`);
   return r.cookie;
 }
-export const adminSession = () => session(process.env.ADMIN_EMAIL!, process.env.ADMIN_PASSWORD!);
+export { adminSession, fresh, makeAdmin } from "./test-admin.mjs";
 
 export interface Res<T = unknown> {
   status: number;
@@ -57,10 +59,10 @@ export interface Res<T = unknown> {
   headers: Headers;
   json: { success: boolean; data: T; error: { code: string; message: string; fields?: Record<string, string> } | null };
 }
-export async function call<T = unknown>(cookie: string | null, method: string, p: string, body?: unknown): Promise<Res<T>> {
+export async function call<T = unknown>(cookie: string | null, method: string, p: string, body?: unknown, extra: Record<string, string> = {}): Promise<Res<T>> {
   const res = await fetch(`${BASE}/api/v1${p}`, {
     method,
-    headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}), ...extra },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();

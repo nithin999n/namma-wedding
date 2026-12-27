@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { DownloadIcon, FilterIcon } from "lucide-react";
+import { FilterIcon } from "lucide-react";
+import { ExportButton } from "@/components/admin/export-button";
+import { isSuperAdmin } from "@/lib/roles";
 import { MembershipsTable, PaymentsTable } from "@/components/admin/payment-tables";
 import { nf } from "@/components/admin/bits";
 import { Pagination } from "@/components/members/pagination";
@@ -23,7 +25,7 @@ function qs(params: Record<string, string | number | undefined>): string {
 }
 
 async function Content({ searchParams }: { searchParams: PageProps<"/admin/payments">["searchParams"] }) {
-  await requireAdminPage();
+  const canExport = isSuperAdmin((await requireAdminPage()).role);
   const sp = await searchParams;
   const f = parseQuery(paymentFilterSchema, sp);
   const m = parseQuery(membershipFilterSchema, sp);
@@ -79,12 +81,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/payme
           <p className="text-sm text-muted-foreground" role="status">
             {nf.format(payments.total)} order{payments.total === 1 ? "" : "s"} · {formatRupees(payments.receivedPaise)} received (real payments only). Dates in IST.
           </p>
-          <a
-            href={`/api/v1/admin/payments/export${qs(filters)}`}
-            className="inline-flex h-10 items-center gap-2 rounded-full border px-5 text-sm font-semibold text-primary hover:border-gold"
-          >
-            <DownloadIcon className="size-4" aria-hidden="true" /> Export CSV
-          </a>
+          {canExport ? <ExportButton path={`/admin/payments/export${qs(filters)}`} label="Export CSV" what="payments" /> : null}
         </div>
         <PaymentsTable rows={payments.items} />
         <Pagination basePath="/admin/payments" params={{ ...filters, mstatus: m.mstatus }} page={payments.page} pageCount={payments.pageCount} total={payments.total} />
@@ -106,9 +103,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/payme
             <Link href={`/admin/payments${qs({ ...filters, mstatus: "ended" })}#memberships`} aria-current={m.mstatus === "ended" ? "true" : undefined} className="inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold aria-[current]:bg-primary aria-[current]:text-primary-foreground">
               Ended
             </Link>
-            <a href={`/api/v1/admin/memberships/export${qs({ mstatus: m.mstatus })}`} className="inline-flex h-10 items-center gap-2 rounded-full border px-5 text-sm font-semibold text-primary hover:border-gold">
-              <DownloadIcon className="size-4" aria-hidden="true" /> Export CSV
-            </a>
+            {canExport ? <ExportButton path={`/admin/memberships/export${qs({ mstatus: m.mstatus })}`} label="Export CSV" what="memberships" className="h-10 px-5" /> : null}
           </div>
         </div>
         <MembershipsTable rows={memberships.items} />

@@ -6,7 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
 export const ADMIN_ACTIONS = {
   PROFILE_HIDE: "Hid profile",
   PROFILE_BLOCK: "Blocked profile and account",
-  PROFILE_RESTORE: "Restored / unblocked profile",
+  PROFILE_RESTORE: "Restored profile",
   REPORTS_DISMISSED: "Kept live (reports dismissed)",
   REPORTS_RESOLVED: "Marked reports resolved",
   MEMBER_WARNED: "Warned member",
@@ -19,8 +19,19 @@ export const ADMIN_ACTIONS = {
   MEMBERS_EXPORT: "Downloaded member data",
   TEAM_ADD: "Added admin",
   TEAM_ROLE: "Changed admin role",
-  TEAM_DISABLE: "Removed admin access",
-  TEAM_ENABLE: "Restored admin access",
+  TEAM_DISABLE: "Disabled admin",
+  TEAM_ENABLE: "Enabled admin again",
+  TEAM_REMOVE: "Removed admin",
+  MEMBER_VIEW: "Viewed member details",
+  MEMBER_DISABLE: "Disabled account",
+  MEMBER_ACTIVATE: "Activated account",
+  NOTE_ADD: "Added a private note",
+  PAYMENTS_EXPORT: "Downloaded payments",
+  MEMBERSHIPS_EXPORT: "Downloaded memberships",
+  TWO_FACTOR_ON: "Set up authenticator",
+  TWO_FACTOR_RESET: "Reset authenticator",
+  BACKUP_CODE_USED: "Used a backup code",
+  BACKUP_CODES_NEW: "Made new backup codes",
 } as const;
 
 export type AdminActionType = keyof typeof ADMIN_ACTIONS;
@@ -35,17 +46,18 @@ export interface LogEntry {
 
 const clip = (s: string | null | undefined, n: number) => (s ? s.slice(0, n) : null);
 
+/** The row for an entry, for interactive transactions (`tx.adminAction.create`). */
+export const adminLogRow = (e: LogEntry) => ({
+  adminId: e.adminId,
+  action: e.action,
+  targetUserId: e.targetUserId ?? null,
+  targetLabel: clip(e.targetLabel, 120),
+  detail: clip(e.detail, 1000),
+});
+
 /** The create call, for use inside a transaction together with the change it records. */
 export function adminLogCreate(e: LogEntry): Prisma.PrismaPromise<unknown> {
-  return db.adminAction.create({
-    data: {
-      adminId: e.adminId,
-      action: e.action,
-      targetUserId: e.targetUserId ?? null,
-      targetLabel: clip(e.targetLabel, 120),
-      detail: clip(e.detail, 1000),
-    },
-  });
+  return db.adminAction.create({ data: adminLogRow(e) });
 }
 
 /** Record an action that has already happened (outside a transaction). */
@@ -89,7 +101,8 @@ export async function listAdminActions(f: { page?: number; action?: string; targ
       take: limit,
       select: {
         id: true, createdAt: true, action: true, targetUserId: true, targetLabel: true, detail: true,
-        admin: { select: { email: true } },
+        adminEmail: true,
+        admin: { select: { email: true, status: true } },
         targetUser: { select: { email: true, profile: { select: { profileCode: true } } } },
       },
     }),
@@ -100,7 +113,8 @@ export async function listAdminActions(f: { page?: number; action?: string; targ
       createdAt: r.createdAt.toISOString(),
       action: r.action,
       actionLabel: ADMIN_ACTIONS[r.action as AdminActionType] ?? r.action,
-      adminEmail: r.admin.email,
+      // After a login is removed its account no longer has the email; the log keeps it.
+      adminEmail: r.admin.status === "DELETED" ? (r.adminEmail ?? "Removed admin") : r.admin.email,
       targetUserId: r.targetUserId,
       targetEmail: r.targetUser?.email ?? null,
       targetProfileCode: r.targetUser?.profile?.profileCode ?? null,

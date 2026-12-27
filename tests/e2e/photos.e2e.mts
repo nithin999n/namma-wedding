@@ -13,6 +13,7 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { db } from "../../src/server/db";
+import { adminSession, removeTestAdmins } from "./test-admin.mjs";
 import { toFormValues } from "../../src/lib/profile-form-values";
 import type { MyProfile } from "../../src/server/services/profile.service";
 import * as fx from "../fixtures";
@@ -132,7 +133,7 @@ const cardFor = async (cookie: string, code: string) => {
 // ─── Run ───────────────────────────────────────────────────
 
 await cleanup();
-const c = { f1: await login("f1"), m2: await login("m2"), f3: await login("f3"), m4: await login("m4"), admin: await login("admin") };
+const c = { f1: await login("f1"), m2: await login("m2"), f3: await login("f3"), m4: await login("m4"), admin: await adminSession() };
 
 section("Upload rules");
 let r = await upload(null, await fx.jpegWithGps());
@@ -186,15 +187,20 @@ check("logged out: 401", (await image(null, first.id)).status === 401);
 img = await image(c.m2, first.id);
 check("other member (opposite gender) sees it at once", img.status === 200 && img.type === "image/webp", String(img.status));
 check("same gender cannot see it", (await image(c.f3, first.id)).status === 404);
-check("admin can see it", (await image(c.admin, first.id)).status === 200);
+const adminImage = (cookie: string | null, id: string) => fetch(`${BASE}/api/v1/admin/photos/${id}/lg`, { headers: cookie ? { cookie } : {} });
+const seen = await adminImage(c.admin, first.id);
+check("admin sees it through the admin route, not cached", seen.status === 200 && seen.headers.get("content-type") === "image/webp" && (seen.headers.get("cache-control") ?? "").includes("no-store"));
+check("…not through the members' route", (await image(c.admin, first.id)).status !== 200);
+check("members and visitors cannot use the admin route", (await adminImage(c.m2, first.id)).status === 403 && (await adminImage(c.f1, first.id)).status === 403 && (await adminImage(null, first.id)).status === 401);
 check("unknown / guessed id: 404", (await image(c.m2, "cmxxxxxxxxxxxxxxxxxxxxxxx")).status === 404);
 check("path tricks in the id: 404", (await image(c.m2, "..%2F..%2F.env")).status === 404);
 let card = await cardFor(c.m2, M.f1.code);
 check("search card shows the photo straight away", card.photo.kind === "PHOTO" && card.photo.id === first.id, JSON.stringify(card.photo));
 
 section("Admin: new photos list and removal");
-const q = await call<Array<{ id: string; profileCode: string }>>(c.admin, "GET", "/admin/photos");
-check("photo is in the admin's new photos list", q.json.data.some((p) => p.id === first.id && p.profileCode === M.f1.code));
+interface Gallery { items: Array<{ id: string; profileCode: string; removed: boolean }>; counts: Record<string, number> }
+const q = await call<Gallery>(c.admin, "GET", "/admin/photos?tab=new");
+check("photo is in the admin's new photos list", q.json.data.items.some((p) => p.id === first.id && p.profileCode === M.f1.code));
 check("members cannot open the list", (await call(c.m2, "GET", "/admin/photos")).status === 403);
 const mineNow = await call<MyPhotos>(c.f1, "GET", "/me/photos");
 const second = mineNow.json.data.photos[1]!;
@@ -204,6 +210,9 @@ const mark = DEV_LOG && existsSync(DEV_LOG) ? readFileSync(DEV_LOG, "utf8").leng
 r = await call(c.admin, "POST", `/admin/photos/${second.id}/remove`, { reason: "Please add a photo where your face is clearly visible." });
 check("admin removes a photo with a reason", r.status === 200);
 check("…twice is refused", (await call(c.admin, "POST", `/admin/photos/${second.id}/remove`, { reason: "again" })).status === 409);
+const gone = await call<Gallery>(c.admin, "GET", "/admin/photos?tab=removed");
+check("…it is under Removed, and the admin can still see the file", gone.json.data.items.some((p) => p.id === second.id && p.removed) && (await adminImage(c.admin, second.id)).status === 200);
+check("…and no longer under All", !(await call<Gallery>(c.admin, "GET", "/admin/photos")).json.data.items.some((p) => p.id === second.id));
 const afterRemove = await call<MyPhotos>(c.f1, "GET", "/me/photos");
 const removed = afterRemove.json.data.photos.find((p) => p.id === second.id);
 check("owner sees it as removed, with the reason", removed?.status === "REMOVED" && removed.removedReason === "Please add a photo where your face is clearly visible.");
@@ -284,6 +293,7 @@ const orphans = (await db.photo.findMany({ where: { profileId: M.f1.profileId } 
 check("every photo row has its files", orphans.every(onDisk));
 
 await cleanup();
+await removeTestAdmins();
 await db.$disconnect();
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll photo checks passed");
 process.exit(failures ? 1 : 0);

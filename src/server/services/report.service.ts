@@ -12,6 +12,7 @@ import { enforceRateLimits, RateRules } from "@/server/services/rate-limit.servi
 import { getViewer, visibleTo } from "@/server/services/search.service";
 import { adminProfileSelect, toAdminProfile, type AdminProfile } from "@/server/services/admin.service";
 import { receivedMessage } from "@/server/services/message.service";
+import { notifyTeam } from "@/server/services/admin-notification.service";
 
 /** Open reports from this many different members hide a live profile until an admin checks it. */
 export const AUTO_HIDE_REPORTS = 3;
@@ -96,6 +97,16 @@ async function afterReport(
     autoHidden = count === 1;
     if (autoHidden) revalidateShowcase();
   }
+  const link = `/admin/moderation?report=${target.profileCode}`;
+  await notifyTeam({
+    type: "ADMIN_REPORT",
+    title: `${aboutMessage ? "Message" : "Profile"} reported: ${target.profileCode}`,
+    body: `${REPORT_REASON_LABELS[reason]} · ${reporters} member${reporters === 1 ? "" : "s"} with an open report`,
+    link,
+  });
+  if (autoHidden) {
+    await notifyTeam({ type: "ADMIN_AUTO_HIDDEN", title: `Profile hidden automatically: ${target.profileCode}`, body: `After reports from ${reporters} members. Restore it or disable the account.`, link });
+  }
   sendNotification(
     profileReportedEmail({
       profileCode: target.profileCode,
@@ -133,9 +144,9 @@ export interface ReportedProfile {
 
 /**
  * Profiles with open reports: automatically hidden ones first (they are waiting on us), then by how many
- * members reported them, then the oldest report. Admin-only data.
+ * members reported them, then the oldest report. `firstCode` (from a notification) goes to the top. Admin-only data.
  */
-export async function listReportedProfiles(limit = 30): Promise<ReportedProfile[]> {
+export async function listReportedProfiles(limit = 30, firstCode?: string): Promise<ReportedProfile[]> {
   const open = await db.report.findMany({
     where: { status: "OPEN" },
     orderBy: { createdAt: "asc" },
@@ -176,8 +187,10 @@ export async function listReportedProfiles(limit = 30): Promise<ReportedProfile[
     };
   });
   const autoHidden = (x: ReportedProfile) => (x.status === "HIDDEN" ? 0 : 1);
+  const asked = (x: ReportedProfile) => (firstCode && x.profile.profileCode === firstCode ? 0 : 1);
   list.sort(
     (a, b) =>
+      asked(a) - asked(b) ||
       autoHidden(a) - autoHidden(b) ||
       b.reporters - a.reporters ||
       a.reports[0]!.createdAt.localeCompare(b.reports[0]!.createdAt),

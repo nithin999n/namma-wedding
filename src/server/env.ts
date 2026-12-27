@@ -11,6 +11,11 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   APP_URL: z.url().default("http://localhost:3000"),
+  /**
+   * Encrypts the admins' authenticator secrets: 32 random bytes (64 hex characters or base64). Not required to start,
+   * so a missing key never takes the public site down, but admins cannot log in without it.
+   */
+  TOTP_ENCRYPTION_KEY: optionalString,
 
   SMTP_HOST: optionalString,
   SMTP_PORT: z.preprocess(

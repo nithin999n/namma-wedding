@@ -5,8 +5,8 @@ import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 import { isAdminRole } from "@/lib/roles";
 import { sendNotification } from "@/server/providers/email";
-import { accountBlockedEmail, memberWarningEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
-import { adminLogCreate, type AdminActionType } from "@/server/services/admin-log.service";
+import { accountActivatedEmail, accountDisabledEmail, memberWarningEmail, profileHiddenEmail, profileRestoredEmail } from "@/server/emails/notification-emails";
+import { adminLogCreate, adminLogRow, type AdminActionType } from "@/server/services/admin-log.service";
 import { revalidateShowcase } from "@/server/services/showcase.service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -73,6 +73,30 @@ export async function signupsPerDay(days = 30, now = new Date()): Promise<Array<
     const day = istDay(new Date(start.getTime() + i * DAY_MS + 12 * 60 * 60 * 1000));
     return { day, count: counts.get(day) ?? 0 };
   });
+}
+
+export interface FunnelStep {
+  key: "registered" | "verified" | "live" | "paid";
+  label: string;
+  count: number;
+}
+
+/** How far members get: registered → email verified → profile published → paid (real money only, never test payments). */
+export async function memberFunnel(): Promise<FunnelStep[]> {
+  const members = { role: "USER" as const, status: { not: "DELETED" as const } };
+  const verified = { ...members, emailVerifiedAt: { not: null } };
+  const [registered, verifiedCount, live, paid] = await Promise.all([
+    db.user.count({ where: members }),
+    db.user.count({ where: verified }),
+    db.user.count({ where: { ...verified, profile: { publishedAt: { not: null } } } }),
+    db.user.count({ where: { ...verified, orders: { some: { status: "PAID", isTest: false } } } }),
+  ]);
+  return [
+    { key: "registered", label: "Registered", count: registered },
+    { key: "verified", label: "Email verified", count: verifiedCount },
+    { key: "live", label: "Profile live", count: live },
+    { key: "paid", label: "Paid", count: paid },
+  ];
 }
 
 // ─── New profiles (spot-check) ──────────────────────────────
@@ -215,20 +239,9 @@ export async function moderateProfile(params: {
     return { status: "HIDDEN" };
   }
 
+  // The same as "Disable account" on the member page.
   if (params.action === "BLOCK") {
-    if (profile.status === "BLOCKED") throw new AppError(ErrorCode.CONFLICT, "This profile is already blocked.", 409);
-    await db.$transaction([
-      db.profile.update({ where: { id: profile.id }, data: { status: "BLOCKED", hiddenReason: "Blocked by our team", ...by } }),
-      // Blocked accounts cannot log in, and every existing session stops working at once.
-      db.user.update({
-        where: { id: profile.userId },
-        data: { status: "BLOCKED", blockedReason: (note ?? "Profile blocked by our team").slice(0, 500), tokenVersion: { increment: 1 } },
-      }),
-      closeReports("RESOLVED", "Profile and account blocked"),
-      log("PROFILE_BLOCK"),
-    ]);
-    revalidateShowcase();
-    sendNotification(accountBlockedEmail(recipient));
+    await disableMember({ adminId: params.adminId, userId: profile.userId, reason: note ?? "Your profile does not follow our terms of use." });
     return { status: "BLOCKED" };
   }
 
@@ -274,18 +287,86 @@ export async function moderateProfile(params: {
     if (count === 0) throw new AppError(ErrorCode.CONFLICT, "This profile is not hidden or blocked.", 409);
     return { status: profile.status };
   }
+  // A blocked profile belongs to a disabled account: activating it brings both back.
+  if (profile.status === "BLOCKED" && profile.user.status === "BLOCKED") {
+    return { status: (await activateMember({ adminId: params.adminId, userId: profile.userId })).profileStatus ?? "DRAFT" };
+  }
   const status: ProfileStatus = profile.publishedAt ? "LIVE" : "DRAFT";
   await db.$transaction([
     db.profile.update({ where: { id: profile.id }, data: { status, hiddenReason: null, ...by } }),
-    ...(profile.user.status === "BLOCKED"
-      ? [db.user.update({ where: { id: profile.userId }, data: { status: profile.user.emailVerifiedAt ? "ACTIVE" : "PENDING_VERIFICATION", blockedReason: null } })]
-      : []),
     closeReports("DISMISSED", "Profile restored"),
-    log("PROFILE_RESTORE", profile.status === "BLOCKED" ? "Profile and account unblocked" : "Profile shown again"),
+    log("PROFILE_RESTORE", "Profile shown again"),
   ]);
   revalidateShowcase();
   sendNotification(profileRestoredEmail({ ...recipient, live: status === "LIVE" }));
   return { status };
+}
+
+// ─── Disable / activate an account ───────────────────────────
+
+async function memberAccount(userId: string) {
+  const u = await db.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true, email: true, role: true, status: true, emailVerifiedAt: true,
+      profile: { select: { id: true, status: true, firstName: true, profileCode: true, publishedAt: true, pausedAt: true } },
+    },
+  });
+  if (!u || u.role !== "USER" || u.status === "DELETED") throw new AppError(ErrorCode.NOT_FOUND, "Member not found.", 404);
+  return u;
+}
+
+/**
+ * Disables an account, with a reason the member is emailed: logged out everywhere at once, cannot log in, and out
+ * of search. A profile the team had already hidden stays marked hidden, so activating the account later does not
+ * undo that decision. Open reports are resolved.
+ */
+export async function disableMember(params: { adminId: string; userId: string; reason: string }): Promise<void> {
+  const u = await memberAccount(params.userId);
+  const now = new Date();
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.user.updateMany({
+      where: { id: u.id, status: { in: ["ACTIVE", "PENDING_VERIFICATION"] } },
+      data: { status: "BLOCKED", blockedReason: params.reason.slice(0, 500), tokenVersion: { increment: 1 } },
+    });
+    if (count !== 1) throw new AppError(ErrorCode.CONFLICT, "This account is already disabled.", 409);
+    await tx.profile.updateMany({
+      where: { userId: u.id, status: { in: ["LIVE", "DRAFT"] } },
+      data: { status: "BLOCKED", hiddenReason: "Account disabled by our team", moderatedAt: now, moderatedById: params.adminId },
+    });
+    await tx.report.updateMany({
+      where: { reportedId: u.id, status: "OPEN" },
+      data: { status: "RESOLVED", adminNote: `Account disabled: ${params.reason}`.slice(0, 1000), resolvedById: params.adminId, resolvedAt: now },
+    });
+    await tx.adminAction.create({
+      data: adminLogRow({ adminId: params.adminId, action: "MEMBER_DISABLE", targetUserId: u.id, targetLabel: u.profile?.profileCode, detail: `Reason: ${params.reason}` }),
+    });
+  });
+  revalidateShowcase();
+  sendNotification(accountDisabledEmail({ to: u.email, name: u.profile?.firstName ?? "there", profileCode: u.profile?.profileCode ?? null, reason: params.reason }));
+}
+
+/** Undoes disableMember: the member can log in again and the profile is back as it was. The member is emailed. */
+export async function activateMember(params: { adminId: string; userId: string }): Promise<{ profileStatus: ProfileStatus | null }> {
+  const u = await memberAccount(params.userId);
+  const p = u.profile;
+  const profileStatus: ProfileStatus | null = p ? (p.status === "BLOCKED" ? (p.publishedAt ? "LIVE" : "DRAFT") : p.status) : null;
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.user.updateMany({
+      where: { id: u.id, status: "BLOCKED" },
+      data: { status: u.emailVerifiedAt ? "ACTIVE" : "PENDING_VERIFICATION", blockedReason: null },
+    });
+    if (count !== 1) throw new AppError(ErrorCode.CONFLICT, "This account is not disabled.", 409);
+    if (p?.status === "BLOCKED" && profileStatus) {
+      await tx.profile.update({ where: { id: p.id }, data: { status: profileStatus, hiddenReason: null, moderatedAt: new Date(), moderatedById: params.adminId } });
+    }
+    await tx.adminAction.create({ data: adminLogRow({ adminId: params.adminId, action: "MEMBER_ACTIVATE", targetUserId: u.id, targetLabel: p?.profileCode }) });
+  });
+  revalidateShowcase();
+  sendNotification(
+    accountActivatedEmail({ to: u.email, name: p?.firstName ?? "there", profileCode: p?.profileCode ?? null, live: profileStatus === "LIVE" && !p?.pausedAt }),
+  );
+  return { profileStatus };
 }
 
 // ─── Recent members and plans (read-only overviews) ─────────

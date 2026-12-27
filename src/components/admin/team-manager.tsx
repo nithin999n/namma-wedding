@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { UserPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { apiPost, apiRequest } from "@/lib/api-client";
+import { useStepUp } from "@/components/admin/step-up";
+import { apiRequest } from "@/lib/api-client";
 import { TEAM_ROLE_LABELS, type TeamRole } from "@/lib/roles";
 import type { TeamAction } from "@/lib/validation/admin";
 
@@ -15,6 +16,7 @@ const field =
 /** Create an admin login. The super admin tells the person their password; they can change it with "Forgot password". */
 export function AddTeamMember() {
   const router = useRouter();
+  const stepUp = useStepUp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<TeamRole>("ADMIN");
@@ -25,8 +27,11 @@ export function AddTeamMember() {
     e.preventDefault();
     setErrors({});
     setPending(true);
-    const res = await apiPost<{ id: string }>("/admin/team", { email, password, role });
+    const res = await stepUp({ title: `Add ${email.trim()}`, text: `They will be ${role === "SUPER_ADMIN" ? "a super admin" : "an admin"} and can see members' private details.`, confirmLabel: "Add to team" }, (code) =>
+      apiRequest<{ id: string }>("/admin/team", { method: "POST", body: { email, password, role }, code }),
+    );
     setPending(false);
+    if (!res) return;
     if (!res.success) {
       setErrors(res.error.fields ?? { form: res.error.message });
       return;
@@ -71,45 +76,44 @@ export function AddTeamMember() {
   );
 }
 
-const CONFIRM: Record<TeamAction, (email: string) => string | null> = {
-  make_super: (e) => `Make ${e} a super admin? They will see and download every member's full details and can add or remove admins, including you.`,
-  make_admin: (e) => `Change ${e} to a normal admin?`,
-  disable: (e) => `Remove admin access for ${e}? They are logged out straight away.`,
-  enable: () => null,
+const ASK: Record<TeamAction | "remove", (email: string) => { title: string; text: string; confirmLabel: string; destructive?: boolean }> = {
+  make_super: (e) => ({ title: "Make super admin", text: `${e} can then do everything, including plans, downloads, and adding or removing admins (also you).`, confirmLabel: "Make super admin" }),
+  make_admin: (e) => ({ title: "Make normal admin", text: `${e} can then no longer manage admins or plans, or download data.`, confirmLabel: "Make normal admin" }),
+  disable: (e) => ({ title: "Disable this login", text: `${e} is logged out straight away and cannot log in until you enable them again.`, confirmLabel: "Disable", destructive: true }),
+  enable: (e) => ({ title: "Enable this login", text: `${e} can log in again.`, confirmLabel: "Enable" }),
+  reset_2fa: (e) => ({ title: "Reset authenticator", text: `For a lost phone. ${e} is logged out and scans a new QR code at the next login. First make sure it is really them asking.`, confirmLabel: "Reset", destructive: true }),
+  remove: (e) => ({ title: "Remove from the team", text: `${e} can never log in again. What they did stays in the action log.`, confirmLabel: "Remove", destructive: true }),
 };
 
-/** Role and access buttons for one person on the team (never shown for yourself). */
-export function TeamMemberActions({ id, email, role, active }: { id: string; email: string; role: TeamRole; active: boolean }) {
+/** Role and access buttons for one person on the team (never shown for yourself). Each asks for a fresh code. */
+export function TeamMemberActions({ id, email, role, active, twoFactor }: { id: string; email: string; role: TeamRole; active: boolean; twoFactor: boolean }) {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
+  const stepUp = useStepUp();
 
-  async function run(action: TeamAction) {
-    const question = CONFIRM[action](email);
-    if (question && !window.confirm(question)) return;
-    setPending(true);
-    const res = await apiRequest(`/admin/team/${id}`, { method: "PATCH", body: { action } });
-    setPending(false);
-    if (!res.success) {
-      toast.error(res.error.message);
-      return;
-    }
-    toast.success(`${email} updated.`);
+  async function run(action: TeamAction | "remove") {
+    const res = await stepUp(ASK[action](email), (code) =>
+      action === "remove" ? apiRequest(`/admin/team/${id}`, { method: "DELETE", code }) : apiRequest(`/admin/team/${id}`, { method: "PATCH", body: { action }, code }),
+    );
+    if (!res) return;
+    if (!res.success) return void toast.error(res.error.message);
+    toast.success(action === "remove" ? `${email} was removed.` : `${email} updated.`);
     router.refresh();
   }
 
   const roleAction: TeamAction = role === "SUPER_ADMIN" ? "make_admin" : "make_super";
+  const cls = "h-10 rounded-full px-4";
   return (
     <div className="flex flex-wrap gap-2">
       {active ? (
         <>
-          <Button type="button" variant="outline" className="rounded-full" disabled={pending} onClick={() => run(roleAction)}>
-            {roleAction === "make_super" ? "Make super admin" : "Make normal admin"}
-          </Button>
-          <Button type="button" variant="destructive" className="rounded-full" disabled={pending} onClick={() => run("disable")}>Remove access</Button>
+          <Button type="button" variant="outline" className={cls} onClick={() => void run(roleAction)}>{roleAction === "make_super" ? "Make super admin" : "Make normal admin"}</Button>
+          {twoFactor ? <Button type="button" variant="outline" className={cls} onClick={() => void run("reset_2fa")}>Reset authenticator</Button> : null}
+          <Button type="button" variant="destructive" className={cls} onClick={() => void run("disable")}>Disable</Button>
         </>
       ) : (
-        <Button type="button" variant="outline" className="rounded-full" disabled={pending} onClick={() => run("enable")}>Restore access</Button>
+        <Button type="button" variant="outline" className={cls} onClick={() => void run("enable")}>Enable</Button>
       )}
+      <Button type="button" variant="destructive" className={cls} onClick={() => void run("remove")}>Remove</Button>
     </div>
   );
 }

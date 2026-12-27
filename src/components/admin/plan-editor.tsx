@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useStepUp } from "@/components/admin/step-up";
 import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +36,7 @@ const input = "h-11 w-full rounded-lg border border-input bg-background px-3 tex
 /** Create or edit one plan. The price is the real price: there is no "was ₹X" field, so no fake discounts. */
 export function PlanEditor({ initial, onDone }: { initial: PlanFormValues; onDone?: () => void }) {
   const router = useRouter();
+  const stepUp = useStepUp();
   const [v, setV] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -63,8 +65,11 @@ export function PlanEditor({ initial, onDone }: { initial: PlanFormValues; onDon
       letMatchesContact: v.letMatchesContact,
       privateBrowsing: v.privateBrowsing,
     };
-    const res = await apiRequest<{ id: string }>(v.id ? `/admin/plans/${v.id}` : "/admin/plans", { method: v.id ? "PATCH" : "POST", body });
+    const res = await stepUp({ title: v.id ? `Save ${v.name || "plan"}` : "Create this plan", text: "Prices and limits change for everyone who buys from now on.", confirmLabel: v.id ? "Save plan" : "Create plan" }, (code) =>
+      apiRequest<{ id: string }>(v.id ? `/admin/plans/${v.id}` : "/admin/plans", { method: v.id ? "PATCH" : "POST", body, code }),
+    );
     setSaving(false);
+    if (!res) return;
     if (!res.success) {
       setErrors(res.error.fields ?? {});
       toast.error(res.error.message);

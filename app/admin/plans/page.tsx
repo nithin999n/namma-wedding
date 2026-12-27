@@ -3,14 +3,14 @@ import type { Metadata } from "next";
 import { formatRupees } from "@/lib/money";
 import { NewPlan, PlanEditor } from "@/components/admin/plan-editor";
 import { nf } from "@/components/admin/bits";
-import { requireAdminPage } from "@/server/auth/page-guard";
+import { requireSuperAdminPage } from "@/server/auth/page-guard";
 import { listPlansForEditor } from "@/server/services/admin-plans.service";
 import { formatDuration } from "@/server/services/plan.service";
 
 export const metadata: Metadata = { title: "Plans" };
 
 async function Plans() {
-  await requireAdminPage();
+  await requireSuperAdminPage();
   const plans = await listPlansForEditor();
   return (
     <div className="space-y-4">

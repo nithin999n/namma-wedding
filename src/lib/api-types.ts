@@ -31,6 +31,10 @@ export const ErrorCode = {
   PAYMENTS_UNAVAILABLE: "PAYMENTS_UNAVAILABLE",
   /** The email (e.g. an OTP) could not be sent; safe to retry. */
   EMAIL_SEND_FAILED: "EMAIL_SEND_FAILED",
+  /** An admin has entered the password but not yet the authenticator code (or has not set it up). */
+  TWO_FACTOR_REQUIRED: "TWO_FACTOR_REQUIRED",
+  /** This admin action needs a fresh authenticator code, sent in the X-2FA-Code header. */
+  FRESH_CODE_REQUIRED: "FRESH_CODE_REQUIRED",
   INTERNAL_ERROR: "INTERNAL_ERROR",
 } as const;
 
@@ -69,4 +73,6 @@ export interface AuthSuccess {
   user: PublicUser;
   /** Only present for clients that ask for a bearer token (mobile app). */
   token?: string;
+  /** Admins only: the password was right, and this step comes next. Nothing else works until it is done. */
+  twoFactor?: "SETUP" | "CODE";
 }

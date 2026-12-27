@@ -58,6 +58,13 @@ export default function PrivacyPolicyPage() {
         </li>
         <li><strong>Logged-in free members</strong> can see your photos (unless you limit them to paid members), first name, age, city, mother tongue and profile ID.</li>
         <li><strong>Logged-in paid members</strong> can see your complete profile, and your phone number and email within the contact limit of their plan.</li>
+        <li>
+          <strong>Authorised staff of {site.name}</strong> can access member data for safety and support: your profile,
+          all your photos (also private ones and ones we removed), contact details, membership and payments, reports
+          and login history. Staff log in with a second security step, and each time they open a member&apos;s details
+          it is recorded. They never see your password or one-time codes, and they cannot read your private chats: only
+          a message that a member reports to us.
+        </li>
         <li>Only published profiles appear in search or in the public preview; profiles our team hides or blocks do not. Your email and phone number are never shown on public pages.</li>
       </ul>
 
@@ -76,7 +83,7 @@ export default function PrivacyPolicyPage() {
 
       <h2>6. Data security and retention</h2>
       <p>
-        We use encrypted connections (HTTPS), hashed passwords, access controls and regular backups. We keep your
+        We use encrypted connections (HTTPS), hashed passwords, access controls, a second login step for our staff, a record of what staff open and change, and regular backups. We keep login history for up to 180 days. We keep your
         information while your account is active. You can delete your account yourself from Account settings. When
         you do, we remove your profile from search straight away and remove or anonymise your personal information
         (name, contact details, profile details, photos and the messages you sent) at once, and in any case within 90

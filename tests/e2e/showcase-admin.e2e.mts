@@ -11,6 +11,7 @@
 import "dotenv/config";
 import sharp from "sharp";
 import { db } from "../../src/server/db";
+import { adminSession, fresh, removeTestAdmins } from "./test-admin.mjs";
 import { toFormValues } from "../../src/lib/profile-form-values";
 import type { MyProfile } from "../../src/server/services/profile.service";
 import * as fx from "../fixtures";
@@ -124,7 +125,7 @@ const ALLOWED_KEYS = ["profileCode", "firstName", "age", "city", "religion", "oc
 // ─── Run ───────────────────────────────────────────────────
 
 await cleanup();
-const c = { f1: await session("f1"), m2: await session("m2"), f3: await session("f3"), m4: await session("m4"), m8: await session("m8"), f7: await session("f7"), admin: await session("admin") };
+const c = { f1: await session("f1"), m2: await session("m2"), f3: await session("f3"), m4: await session("m4"), m8: await session("m8"), f7: await session("f7"), admin: await adminSession() };
 
 section("A. Public preview: demo / test profiles");
 const before = await call<{ total: number }>(null, "GET", "/public/profiles");
@@ -299,10 +300,11 @@ check("mark resolved", r.status === 200 && (await db.report.count({ where: { rep
 check("moderation page renders", (await page(c.admin, "/admin/moderation")).status === 200);
 
 section("B. Admin: soft delete");
-r = await call(c.admin, "POST", `/admin/users/${newId}/delete`, { reason: "Asked by member" });
+check("deleting asks for a fresh code", (await call(c.admin, "POST", `/admin/users/${newId}/delete`, {})).json.error?.code === "FRESH_CODE_REQUIRED");
+r = await call(c.admin, "POST", `/admin/users/${newId}/delete`, { reason: "Asked by member" }, await fresh(c.admin));
 const del = await db.user.findUniqueOrThrow({ where: { id: newId }, select: { status: true, email: true, phone: true, deletedAt: true } });
 check("deleted: status, email and phone released, date kept", r.status === 200 && del.status === "DELETED" && del.email.startsWith("deleted-") && del.phone === null && del.deletedAt !== null, JSON.stringify(del));
-check("deleting twice: refused", (await call(c.admin, "POST", `/admin/users/${newId}/delete`, {})).status === 409);
+check("deleting twice: refused", (await call(c.admin, "POST", `/admin/users/${newId}/delete`, {}, await fresh(c.admin))).status === 409);
 check("the old email and number can register again", (await reg({ phone: NEW_PHONE })).status === 201);
 check("deleted accounts are not listed by default", !(await call<Found>(c.admin, "GET", "/admin/users?q=Eetu")).json.data.items.some((x) => x.id === newId));
 
@@ -310,16 +312,16 @@ section("B. Admin: plans editor (no fake discounts)");
 const planBody = { code: "e2e_test_plan", name: "E2E Test Plan", description: "", priceRupees: 1499, durationDays: 90, contactViewLimit: 20, features: ["One", "Two"], badge: "", isActive: true, sortOrder: 99 };
 check("members cannot edit plans", (await call(c.m2, "POST", "/admin/plans", planBody)).status === 403);
 check("price must be whole rupees", (await call(c.admin, "POST", "/admin/plans", { ...planBody, priceRupees: 14.5 })).status === 400);
-const createdPlan = await call<{ id: string }>(c.admin, "POST", "/admin/plans", planBody);
+const createdPlan = await call<{ id: string }>(c.admin, "POST", "/admin/plans", planBody, await fresh(c.admin));
 const planId = createdPlan.json.data?.id;
 check("create plan (code upper-cased)", createdPlan.status === 201 && (await db.plan.findUnique({ where: { id: planId } }))?.code === "E2E_TEST_PLAN");
-check("duplicate code: refused", (await call(c.admin, "POST", "/admin/plans", planBody)).status === 409);
+check("duplicate code: refused", (await call(c.admin, "POST", "/admin/plans", planBody, await fresh(c.admin))).status === 409);
 let plansPage = await page(null, "/plans");
 check("new plan shows on /plans at once", plansPage.text.includes("E2E Test Plan"));
-r = await call(c.admin, "PATCH", `/admin/plans/${planId}`, { ...planBody, priceRupees: 1999 });
+r = await call(c.admin, "PATCH", `/admin/plans/${planId}`, { ...planBody, priceRupees: 1999 }, await fresh(c.admin));
 const planLog = await db.adminAction.findFirst({ where: { action: "PLAN_UPDATE", createdAt: { gte: started } }, orderBy: { createdAt: "desc" } });
 check("edit price: logged as before → after", r.status === 200 && /Price ₹1,499 → ₹1,999/.test(planLog?.detail ?? ""), planLog?.detail ?? "");
-r = await call(c.admin, "PATCH", `/admin/plans/${planId}`, { ...planBody, priceRupees: 1999, isActive: false });
+r = await call(c.admin, "PATCH", `/admin/plans/${planId}`, { ...planBody, priceRupees: 1999, isActive: false }, await fresh(c.admin));
 plansPage = await page(null, "/plans");
 check("inactive: gone from /plans", r.status === 200 && !plansPage.text.includes("E2E Test Plan"));
 check("plans page renders", (await page(c.admin, "/admin/plans")).status === 200);
@@ -331,25 +333,26 @@ const mock = await call<{ items: Array<{ provider: string }> }>(c.admin, "GET", 
 check("payments: by gateway", mock.json.data.items.every((x) => x.provider === "mock"));
 const ranged = await call<{ total: number }>(c.admin, "GET", "/admin/payments?from=2099-01-01");
 check("payments: by date", ranged.json.data.total === 0);
-const csv = await call(c.admin, "GET", "/admin/payments/export?mode=test");
+const csv = await call(c.admin, "GET", "/admin/payments/export?mode=test", undefined, await fresh(c.admin));
 check("CSV export", csv.status === 200 && (csv.headers.get("content-type") ?? "").startsWith("text/csv") && csv.text.includes('"Date (IST)"') && /attachment/.test(csv.headers.get("content-disposition") ?? ""));
 check("CSV export is admin-only", (await call(c.m2, "GET", "/admin/payments/export")).status === 403);
-const mcsv = await call(c.admin, "GET", "/admin/memberships/export?mstatus=ended");
+const mcsv = await call(c.admin, "GET", "/admin/memberships/export?mstatus=ended", undefined, await fresh(c.admin));
 check("memberships CSV", mcsv.status === 200 && mcsv.text.includes('"Contact limit"'));
 check("payments page renders", (await page(c.admin, "/admin/payments?mode=real")).status === 200);
 const dash = await call<{ stats: Record<string, number>; signups: Array<{ day: string; count: number }> }>(c.admin, "GET", "/admin/dashboard");
 check("dashboard: 30 days of sign-ups, today included", dash.json.data.signups.length === 30 && dash.json.data.signups.at(-1)!.count >= 1);
 check("dashboard: active members, paid members, revenue, open reports", ["activeMembers30d", "paidMembers", "revenuePaise", "openReports"].every((k) => typeof dash.json.data.stats[k] === "number"));
 check("dashboard page renders", (await page(c.admin, "/admin")).status === 200);
-const log = await call<{ items: Array<{ action: string; adminEmail: string }> }>(c.admin, "GET", "/admin/log");
+const log = await call<{ items: Array<{ action: string; adminEmail: string; createdAt: string }> }>(c.admin, "GET", "/admin/log");
 const seen = new Set(log.json.data.items.map((x) => x.action));
 const expected = ["PROFILE_HIDE", "PROFILE_RESTORE", "MEMBER_WARNED", "REPORTS_RESOLVED", "USER_DELETE", "RATE_LIMIT_RESET", "VERIFICATION_RESENT", "PLAN_CREATE", "PLAN_UPDATE"];
 check("action log records every action", expected.every((a) => seen.has(a)), expected.filter((a) => !seen.has(a)).join(","));
-check("…with who did it", log.json.data.items.every((x) => x.adminEmail === process.env.ADMIN_EMAIL?.toLowerCase()));
+check("…with who did it", log.json.data.items.filter((x) => new Date(x.createdAt) >= started).every((x) => x.adminEmail.startsWith("e2e-admin-")));
 check("…and members cannot read it", (await call(c.m2, "GET", "/admin/log")).status === 403);
 check("log page renders", (await page(c.admin, "/admin/log?action=USER_DELETE")).status === 200);
 
 await cleanup();
+await removeTestAdmins();
 await db.$disconnect();
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll showcase / admin / phone checks passed");
 process.exit(failures ? 1 : 0);

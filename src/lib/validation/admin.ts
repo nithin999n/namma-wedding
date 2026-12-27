@@ -7,9 +7,43 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess(blank, schema.
 const page = z.preprocess(blank, z.coerce.number().int().min(1).max(10_000)).catch(1).default(1);
 const date = optional(z.iso.date());
 
+/** The tabs of /admin/users. "all" (every account that is not deleted) is the default. */
+export const MEMBER_TABS = ["all", "today", "unverified", "incomplete", "live", "paid", "expired", "hidden", "disabled", "inactive", "deleted"] as const;
+export type MemberTab = (typeof MEMBER_TABS)[number];
+export const MEMBER_TAB_LABELS: Record<MemberTab, string> = {
+  all: "All",
+  today: "New today",
+  unverified: "Email not verified",
+  incomplete: "Profile incomplete",
+  live: "Live",
+  paid: "Paid",
+  expired: "Expired",
+  hidden: "Hidden",
+  disabled: "Disabled",
+  inactive: "Inactive 30+ days",
+  deleted: "Deleted",
+};
+
+/** Disable a member's account: the reason is emailed to them. */
+export const disableMemberSchema = z.object({
+  reason: z.string().trim().min(3, "Please give a reason. The member sees it.").max(400, "Keep the reason under 400 characters"),
+});
+
+/** A private note by the team. */
+export const adminNoteSchema = z.object({ body: z.string().trim().min(1, "Write a note first").max(2000, "Keep the note under 2,000 characters") });
+
+/** /admin/photos */
+export const PHOTO_TABS = ["all", "new", "reported", "removed"] as const;
+export type PhotoTab = (typeof PHOTO_TABS)[number];
+export const photoFilterSchema = z.object({ tab: z.enum(PHOTO_TABS).catch("all").default("all"), page });
+
 /** /admin/users filters (also the CSV download). Search is by name, email, phone or profile ID; dates are IST days, inclusive. */
 export const userSearchSchema = z.object({
   q: optional(z.string().trim().max(120)),
+  tab: optional(z.enum(MEMBER_TABS)),
+  city: optional(z.string().trim().max(80)),
+  /** Members whose plan running now is this one. */
+  plan: optional(z.string().trim().max(40)),
   status: optional(z.enum(["PENDING_VERIFICATION", "ACTIVE", "BLOCKED", "DELETED"])),
   gender: optional(z.enum(GENDERS)),
   /** "real" leaves out the seed's demo members; "demo" shows only those. */
@@ -54,7 +88,7 @@ export const teamAddSchema = z.object({
 });
 export type TeamAddInput = z.infer<typeof teamAddSchema>;
 
-export const teamUpdateSchema = z.object({ action: z.enum(["make_super", "make_admin", "disable", "enable"]) });
+export const teamUpdateSchema = z.object({ action: z.enum(["make_super", "make_admin", "disable", "enable", "reset_2fa"]) });
 export type TeamAction = z.infer<typeof teamUpdateSchema>["action"];
 
 /** Plans editor. Prices are entered in rupees (whole rupees; no "was ₹X" strike-through prices exist). */

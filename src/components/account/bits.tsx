@@ -11,7 +11,7 @@ const STATUS: Record<ProfileStatus, { label: string; className: string }> = {
   DRAFT: { label: "Not published", className: "bg-muted text-foreground/75 ring-border" },
   LIVE: { label: "Live", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
   HIDDEN: { label: "Hidden", className: "bg-gold/20 text-[#6b5414] ring-gold/50" },
-  BLOCKED: { label: "Blocked", className: "bg-red-50 text-red-800 ring-red-200" },
+  BLOCKED: { label: "Disabled", className: "bg-red-50 text-red-800 ring-red-200" },
 };
 
 export function StatusBadge({ status, className }: { status: ProfileStatus; className?: string }) {

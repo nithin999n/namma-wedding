@@ -11,6 +11,7 @@ import { assertCanPurchase, runningSubscriptionWhere } from "@/server/services/m
 import { getPaymentProvider, MockPaymentProvider, paymentsEnabled, testPricePaise } from "@/server/providers/payment";
 import type { CheckoutForm, PaymentResult } from "@/server/providers/payment";
 import { sendNotification } from "@/server/providers/email";
+import { notifyTeam } from "@/server/services/admin-notification.service";
 import { membershipActivatedEmail } from "@/server/emails/notification-emails";
 import { Prisma } from "@/generated/prisma/client";
 import type { PaymentFilter } from "@/lib/validation/admin";
@@ -232,7 +233,26 @@ export async function applyPaymentResult(provider: string, result: PaymentResult
   });
 
   if (outcome === "ACTIVATED") await notifyActivated(order.id);
+  if (outcome === "ACTIVATED" || (outcome === "FAILED" && order.status === "CREATED")) {
+    await tellTeamAboutPayment(order.id, outcome).catch((err: unknown) => console.error("[payments] could not tell the team:", err instanceof Error ? err.message : err));
+  }
   return outcome;
+}
+
+/** The bell in /admin: a payment went through, or failed. Each order is told once per outcome. */
+async function tellTeamAboutPayment(orderId: string, outcome: "ACTIVATED" | "FAILED"): Promise<void> {
+  const o = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { userId: true, amountPaise: true, planSnapshot: true, provider: true, isTest: true, user: { select: { email: true, profile: { select: { firstName: true, profileCode: true } } } } },
+  });
+  const who = o.user.profile ? `${o.user.profile.firstName} (${o.user.profile.profileCode})` : o.user.email;
+  await notifyTeam({
+    type: outcome === "ACTIVATED" ? "ADMIN_PAYMENT" : "ADMIN_PAYMENT_FAILED",
+    title: `${outcome === "ACTIVATED" ? "New payment" : "Payment failed"}: ${formatRupees(o.amountPaise)} from ${who}`,
+    body: `${snapshotSchema.parse(o.planSnapshot).name} · ${GATEWAY_NAMES[o.provider] ?? o.provider}${o.isTest ? " · test, no money moved" : ""}`,
+    link: `/admin/users/${o.userId}#payments`,
+    dedupeKey: `payment:${orderId}:${outcome}`,
+  });
 }
 
 async function notifyActivated(orderId: string): Promise<void> {

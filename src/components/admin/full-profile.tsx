@@ -25,14 +25,14 @@ function Group({ title, rows }: { title: string; rows: ReadonlyArray<readonly [s
   );
 }
 
-/** Everything the member filled in. Super admins only: the page loads this data for them alone. */
+/** Everything the member filled in. Admin area only; opening it is recorded in the action log. */
 export function FullProfile({ p }: { p: MyProfile }) {
   const w = p.partner;
   return (
     <section aria-labelledby="full-title" className="space-y-4">
       <div>
         <h2 id="full-title" className="text-2xl font-semibold">Full details</h2>
-        <p className="text-sm text-muted-foreground">Everything this member filled in. Only super admins see this section.</p>
+        <p className="text-sm text-muted-foreground">Everything this member filled in. Private: every opening of this page is recorded in the action log.</p>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Group

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the namma_wedding database and the dedicated MySQL user `namma_app` with a generated strong
-# password, and writes DATABASE_URL + JWT_SECRET into /var/www/nammawedding/shared/.env (mode 600,
+# password, and writes DATABASE_URL + JWT_SECRET + TOTP_ENCRYPTION_KEY into /var/www/nammawedding/shared/.env (mode 600,
 # owned by the app user). Other lines already in the .env are kept. Passwords are never printed.
 #
 #   sudo bash ~/deploy/create-database.sh            # first time (safe to re-run)
@@ -131,6 +131,14 @@ if grep -q '^JWT_SECRET=' "$ENV_FILE"; then
 else
   set_env JWT_SECRET "$(random_secret 64)"
   ok "JWT_SECRET generated (64 characters)"
+fi
+
+step "Admin authenticator key"
+if grep -q '^TOTP_ENCRYPTION_KEY=' "$ENV_FILE"; then
+  ok "TOTP_ENCRYPTION_KEY already set (kept: a new one would lock every admin's authenticator)"
+else
+  set_env TOTP_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+  ok "TOTP_ENCRYPTION_KEY generated (32 bytes)"
 fi
 
 step "File owner and permissions"

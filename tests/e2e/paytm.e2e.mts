@@ -16,7 +16,7 @@
  * Paying on Paytm's real staging page is a manual step: see TESTING.md.
  */
 import { chromium } from "playwright-core";
-import { BASE, call, check, db, finish, adminSession, makeMember, removeMembers, section, session, emailsTo, settle } from "./helpers.mjs";
+import { BASE, call, check, db, finish, adminSession, fresh, makeMember, removeMembers, section, session, emailsTo, settle } from "./helpers.mjs";
 import { startFakePaytm } from "./fake-paytm.mjs";
 
 const HOST = process.env.PAYTM_TEST_HOST ?? "";
@@ -218,8 +218,14 @@ try {
   check("…the closed one as FAILED with Paytm's code 141", row2?.orderStatus === "FAILED" && String(row2.gatewayStatus).startsWith("141"), JSON.stringify(row2));
   const filtered = await call<{ items: Array<{ provider: string }> }>(admin, "GET", "/admin/payments?provider=paytm");
   check("filtering by gateway = Paytm works", filtered.status === 200 && filtered.json.data.items.length >= 4 && filtered.json.data.items.every((r) => r.provider === "paytm"));
-  const csv = await (await fetch(`${BASE}/api/v1/admin/payments/export?provider=paytm`, { headers: { cookie: admin } })).text();
+  const csv = await (await fetch(`${BASE}/api/v1/admin/payments/export?provider=paytm`, { headers: { cookie: admin, ...(await fresh(admin)) } })).text();
   check("CSV export has the Paytm txn ID and status", csv.includes(t4.txnId) && csv.includes("01 Txn Success"));
+  const bell = await db.notification.findMany({ where: { createdAt: { gte: started }, type: { in: ["ADMIN_PAYMENT", "ADMIN_PAYMENT_FAILED"] }, link: { startsWith: `/admin/users/${B.userId}` } }, select: { userId: true, type: true, title: true } });
+  const anAdmin = bell[0]?.userId;
+  const paidOrders = await db.order.count({ where: { userId: B.userId, status: "PAID" } });
+  check("the admins' bell: one entry per paid order, although notices came twice", bell.filter((n) => n.userId === anAdmin && n.type === "ADMIN_PAYMENT").length === paidOrders && paidOrders > 0, JSON.stringify(bell));
+  const failedBell = await db.notification.count({ where: { createdAt: { gte: started }, type: "ADMIN_PAYMENT_FAILED", link: { contains: "#payments" } } });
+  check("…and failed payments", failedBell > 0);
   const denied = await call(cb, "GET", "/admin/payments");
   check("members cannot read the admin payments list", denied.status === 403, String(denied.status));
   check("no request from the app had a bad signature", fake.badSignatures === 0, String(fake.badSignatures));

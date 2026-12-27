@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { formatDate } from "@/components/account/bits";
 import { AddTeamMember, TeamMemberActions } from "@/components/admin/team-manager";
 import { nf } from "@/components/admin/bits";
@@ -14,43 +15,33 @@ async function Team() {
   const team = await listTeam();
   return (
     <>
-      <div className="overflow-x-auto rounded-2xl border bg-card">
-        <table className="w-full min-w-[52rem] text-left text-sm">
-          <thead>
-            <tr className="border-b bg-secondary/60">
-              <th scope="col" className="px-4 py-3 font-semibold">Email</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Role</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Added / last login</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Actions logged</th>
-              <th scope="col" className="px-4 py-3 font-semibold">Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {team.map((t) => (
-              <tr key={t.id} className="border-b last:border-0">
-                <td className="px-4 py-3 font-medium">{t.email}</td>
-                <td className="px-4 py-3">
-                  {TEAM_ROLE_LABELS[t.role]}
-                  {t.active ? null : <span className="block text-xs font-medium text-destructive">Access removed</span>}
-                </td>
-                <td className="px-4 py-3 text-foreground/80">
-                  {formatDate(t.createdAt)}
-                  <span className="block text-xs text-muted-foreground">{t.lastLoginAt ? formatDate(t.lastLoginAt) : "Never logged in"}</span>
-                </td>
-                <td className="px-4 py-3">{nf.format(t.actions)}</td>
-                <td className="px-4 py-3">
-                  {t.id === me.id ? <span className="text-muted-foreground">You</span> : <TeamMemberActions id={t.id} email={t.email} role={t.role} active={t.active} />}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="divide-y rounded-2xl border bg-card">
+        {team.map((t) => (
+          <li key={t.id} className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <p className="font-semibold break-all">{t.email}{t.id === me.id ? <span className="ml-2 text-sm font-normal text-muted-foreground">(you)</span> : null}</p>
+              <p className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                <span className="rounded-full bg-secondary px-2.5 py-1 text-primary">{TEAM_ROLE_LABELS[t.role]}</span>
+                <span className={t.twoFactor ? "rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800" : "rounded-full bg-gold/20 px-2.5 py-1 text-[#6b5414]"}>{t.twoFactor ? "Authenticator on" : "Authenticator not set up yet"}</span>
+                {t.active ? null : <span className="rounded-full bg-red-50 px-2.5 py-1 text-red-800">Disabled</span>}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Added {formatDate(t.createdAt)} · {t.lastLoginAt ? `last login ${formatDate(t.lastLoginAt)}` : "never logged in"} · {nf.format(t.actions)} action{t.actions === 1 ? "" : "s"} logged
+              </p>
+            </div>
+            {t.id === me.id ? (
+              <Link href="/admin/security" className="text-sm font-semibold text-primary hover:underline">My security</Link>
+            ) : (
+              <TeamMemberActions id={t.id} email={t.email} role={t.role} active={t.active} twoFactor={t.twoFactor} />
+            )}
+          </li>
+        ))}
+      </ul>
       <section aria-labelledby="add-title" className="space-y-4">
         <div>
           <h2 id="add-title" className="text-3xl font-semibold">Add someone</h2>
           <p className="text-sm text-muted-foreground">
-            Admins moderate, manage members, plans and payments. Super admins can also see and download every member&apos;s full details and manage this team.
+            Admins moderate, look after members and see payments. Super admins can also manage this team, edit plans and download data. Everyone sets up an authenticator app at their first login.
           </p>
         </div>
         <AddTeamMember />

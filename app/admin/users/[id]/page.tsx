@@ -10,12 +10,13 @@ import { ModerationActions } from "@/components/admin/moderation-actions";
 import { MemberActions } from "@/components/admin/member-actions";
 import { RemovePhoto } from "@/components/admin/remove-photo";
 import { FullProfile } from "@/components/admin/full-profile";
-import { isSuperAdmin } from "@/lib/roles";
+import { AddNote } from "@/components/admin/member-notes";
+import { PhotoViewer } from "@/components/admin/photo-viewer";
 import { formatRupees } from "@/lib/money";
 import { REPORT_REASON_LABELS } from "@/lib/validation/report";
 import type { ReportReason } from "@/generated/prisma/enums";
 import { requireAdminPage } from "@/server/auth/page-guard";
-import { getUserDetail } from "@/server/services/admin-users.service";
+import { getUserDetail, logMemberView } from "@/server/services/admin-users.service";
 import { getMyProfile } from "@/server/services/profile.service";
 import { listAdminActions } from "@/server/services/admin-log.service";
 
@@ -38,9 +39,10 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
   const [u, log, full] = await Promise.all([
     getUserDetail(id),
     listAdminActions({ targetUserId: id, limit: 30 }),
-    isSuperAdmin(admin.role) ? getMyProfile(id) : null,
+    getMyProfile(id),
   ]);
   if (!u) notFound();
+  await logMemberView(admin.id, u);
   const name = u.name ?? u.email;
   const openReports = u.reportsAgainst.filter((r) => r.status === "OPEN").length;
 
@@ -62,12 +64,13 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
               {u.isDemo ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold">Demo</span> : null}
             </div>
             {u.hiddenReason && u.profileStatus !== "LIVE" ? <p className="text-xs font-medium text-[#6b5414]">{u.hiddenReason}</p> : null}
-            {u.blockedReason ? <p className="text-xs font-medium text-[#6b5414]">{u.blockedReason}</p> : null}
+            {u.blockedReason ? <p className="text-xs font-medium text-[#6b5414]">Disabled: {u.blockedReason}</p> : null}
+            {u.paused ? <p className="text-xs font-medium text-[#6b5414]">The member has hidden this profile for now.</p> : null}
           </div>
         </div>
         <div className="space-y-3">
           {u.profileId && u.profileStatus && u.status !== "DELETED" ? (
-            <ModerationActions profileId={u.profileId} name={name} status={u.profileStatus} hasReports={openReports > 0} allowWarn />
+            <ModerationActions profileId={u.profileId} name={name} status={u.profileStatus} hasReports={openReports > 0} allowWarn allowDisable={false} />
           ) : null}
           <MemberActions userId={u.id} name={name} status={u.status} />
         </div>
@@ -91,10 +94,11 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
           <h2 id="profile-title" className="text-2xl font-semibold">Profile</h2>
           <dl className="mt-3 divide-y text-sm">
             <Row label="Gender / born">{u.gender ? `${u.gender === "FEMALE" ? "Female" : "Male"} · ${u.dateOfBirth ? formatDate(u.dateOfBirth) : "—"}` : "—"}</Row>
-            <Row label="City">{u.city ?? "—"}</Row>
+            <Row label="Complete">{u.completeness}%{u.missingSections.length ? <span className="block text-xs font-normal text-muted-foreground">Missing: {u.missingSections.join(", ")}</span> : null}</Row>
+            <Row label="Interests">{u.interests.sent} sent · {u.interests.received} received · {u.interests.accepted} accepted</Row>
             <Row label="Live since">{u.publishedAt ? formatDate(u.publishedAt) : "Not published"}</Row>
             <Row label="Public preview">{u.showInPreview ? "On (shown to visitors)" : "Off"}</Row>
-            <Row label="Reports made">{u.reportsMade}</Row>
+            <Row label="Photos shown to">{u.photoVisibility === "PAID_MEMBERS" ? "Paid members only" : "All members"}</Row>
           </dl>
           {u.profileCode && u.profileStatus === "LIVE" ? (
             <p className="mt-3 text-xs text-muted-foreground">Members see this profile at /profile/{u.profileCode}.</p>
@@ -104,19 +108,44 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
 
       {full ? <FullProfile p={full} /> : null}
 
-      {u.photoIds.length ? (
-        <section aria-labelledby="photos-title" className="space-y-3">
-          <h2 id="photos-title" className="text-2xl font-semibold">Live photos</h2>
+      <section aria-labelledby="photos-title" className="space-y-3">
+        <h2 id="photos-title" className="text-2xl font-semibold">Photos ({u.photos.length})</h2>
+        {u.photos.length ? (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {u.photoIds.map((pid, i) => (
-              <li key={pid} className="space-y-2">
-                <AdminPhoto id={pid} alt={`Photo ${i + 1} of ${name}`} className="aspect-[4/5] w-full rounded-xl" sizes="160px" />
-                <RemovePhoto photoId={pid} compact />
+            {u.photos.map((x, i) => (
+              <li key={x.id} className="space-y-2 text-xs">
+                {x.fileExists ? (
+                  <PhotoViewer id={x.id} alt={`Photo ${i + 1} of ${name}`} caption={name} className="aspect-[4/5] w-full rounded-xl" sizes="200px" />
+                ) : (
+                  <p className="flex aspect-[4/5] items-center justify-center rounded-xl bg-secondary p-3 text-center text-muted-foreground">File deleted</p>
+                )}
+                <p className="text-muted-foreground">{x.isPrimary && !x.removed ? "Main photo · " : ""}Added {formatDate(x.createdAt)}</p>
+                {x.removed ? <p className="font-medium text-[#6b5414]">Removed{x.removedAt ? ` ${formatDate(x.removedAt)}` : ""}: {x.removedReason ?? "no reason kept"}</p> : <RemovePhoto photoId={x.id} compact />}
               </li>
             ))}
           </ul>
-        </section>
-      ) : null}
+        ) : (
+          <p className="text-sm text-muted-foreground">No photos.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="notes-title" className="space-y-4 rounded-2xl border bg-card p-5 sm:p-6">
+        <div>
+          <h2 id="notes-title" className="text-2xl font-semibold">Private notes</h2>
+          <p className="text-sm text-muted-foreground">Only the team sees these.</p>
+        </div>
+        {u.notes.length ? (
+          <ul className="divide-y text-sm">
+            {u.notes.map((n) => (
+              <li key={n.id} className="py-3">
+                <p className="break-words whitespace-pre-line">{n.body}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{n.adminEmail} · {dateTime(n.createdAt)}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <AddNote path={`/admin/users/${u.id}/notes`} />
+      </section>
 
       <section aria-labelledby="reports-title" className="space-y-3">
         <h2 id="reports-title" className="text-2xl font-semibold">Reports about this member ({u.reportsAgainst.length})</h2>
@@ -128,7 +157,14 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
                   <span className="font-semibold">{REPORT_REASON_LABELS[r.reason as ReportReason] ?? r.reason}</span>
                   <span className="text-xs text-muted-foreground"> · {r.status.toLowerCase()} · by {r.reporter} · {formatDate(r.createdAt)}</span>
                 </p>
-                {r.details ? <p className="whitespace-pre-line text-foreground/85">{r.details}</p> : null}
+                {r.messageText ? (
+                  <blockquote className="rounded-lg border-l-3 border-gold bg-secondary/60 px-3 py-2 text-foreground/85">
+                    <span className="block text-xs font-semibold text-muted-foreground">Reported message</span>
+                    <span className="break-words whitespace-pre-line">{r.messageText}</span>
+                  </blockquote>
+                ) : null}
+                {r.details ? <p className="break-words whitespace-pre-line text-foreground/85">{r.details}</p> : null}
+                {r.adminNote ? <p className="text-xs text-muted-foreground">Outcome: {r.adminNote}</p> : null}
               </li>
             ))}
           </ul>
@@ -137,8 +173,27 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
         )}
       </section>
 
-      <section aria-labelledby="orders-title" className="space-y-3">
-        <h2 id="orders-title" className="text-2xl font-semibold">Orders</h2>
+      <section aria-labelledby="made-title" className="space-y-3">
+        <h2 id="made-title" className="text-2xl font-semibold">Reports this member made ({u.reportsMade})</h2>
+        {u.reportsMadeList.length ? (
+          <ul className="divide-y rounded-2xl border bg-card text-sm">
+            {u.reportsMadeList.map((r) => (
+              <li key={r.id} className="space-y-1 px-4 py-3">
+                <p>
+                  <span className="font-semibold">{REPORT_REASON_LABELS[r.reason as ReportReason] ?? r.reason}</span>
+                  <span className="text-xs text-muted-foreground"> · {r.status.toLowerCase()} · about <Link href={`/admin/users/${r.aboutUserId}`} className="font-semibold text-primary hover:underline">{r.about}</Link> · {formatDate(r.createdAt)}</span>
+                </p>
+                {r.details ? <p className="break-words whitespace-pre-line text-foreground/85">{r.details}</p> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">None.</p>
+        )}
+      </section>
+
+      <section id="payments" aria-labelledby="orders-title" className="scroll-mt-32 space-y-3">
+        <h2 id="orders-title" className="text-2xl font-semibold">Payments</h2>
         {u.orders.length ? (
           <ul className="divide-y rounded-2xl border bg-card text-sm">
             {u.orders.map((o) => (
@@ -149,7 +204,23 @@ async function Member({ params }: { params: PageProps<"/admin/users/[id]">["para
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No orders.</p>
+          <p className="text-sm text-muted-foreground">No payments.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="logins-title" className="space-y-3">
+        <h2 id="logins-title" className="text-2xl font-semibold">Login history</h2>
+        {u.logins.length ? (
+          <ul className="divide-y rounded-2xl border bg-card text-sm">
+            {u.logins.map((l) => (
+              <li key={l.id} className="flex flex-wrap justify-between gap-x-4 px-4 py-2.5">
+                <span className="font-medium">{dateTime(l.createdAt)}</span>
+                <span className="text-muted-foreground">{l.device ?? "Unknown device"}{l.ip ? ` · ${l.ip}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No logins recorded yet.</p>
         )}
       </section>
 

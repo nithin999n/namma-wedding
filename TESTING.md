@@ -182,31 +182,62 @@ test02 then buys **Diamond Plus** (costs more: an upgrade).
 
 ## 7. Admin
 
-Log in as the admin and open **/admin**. The menu: Dashboard, Moderation, Members, Plans, Payments, Action log.
-Automated: `npm run test:e2e:showcase` (section 11) also covers the admin panel.
+Set `TOTP_ENCRYPTION_KEY` in `.env` first (see `.env.example`); without it admins cannot log in.
 
-**Super admin:** the login from `ADMIN_EMAIL` is a super admin. It also gets **Team** (add an admin, change the role, remove or
-restore access; never your own), **Full details** on each member's page, and **Download full details** on Members (the current
-filters apply; every download is in the action log). Normal admins get none of these. Automated: `npm run test:e2e:superadmin`.
+**Roles.** The login from `ADMIN_EMAIL` is a **super admin** and can do everything. A normal **admin** has no Plans, no
+Team and no downloads (403 from the API). The last super admin cannot be disabled, removed or demoted.
 
-**Dashboard:** total members, sign-ups (7 days), active members (logged in within 30 days), paid members,
-revenue (real payments only), open reports, a 30-day sign-ups chart (hover a bar; "Show as a table" under it).
+**Authenticator (all admins).**
 
-**Members:** search by name, email, phone (any part of the number) or profile ID, filter by status, gender, real / demo and joining date. A member's
-page shows their account, profile, photos (remove one with a reason), reports, orders and the admin actions on
-them, with **Hide / Block / Unblock / Warn**, **Reset login limits**, **Resend verification email** (only while the
-email is unverified) and **Delete account** (soft delete: the profile disappears, the email and phone number are
-freed so the person can register again, and payment records are kept).
+1. Log in with the password. The first time you see a QR code and a key: scan it with Google Authenticator, enter the
+   code, save the 10 backup codes (shown once). Until then every admin page and API is closed.
+2. Log out and in again: password, then the 6-digit code. The same code does not work twice; 5 wrong codes stop you for a while.
+3. "Lost your phone? Use a backup code": each works once.
+4. A login from a new browser sends an email and a bell entry.
+5. Leave the panel for 30 minutes: you are logged out (the bell's own checks do not count as activity).
+6. A fresh code is asked for before: deleting a member, every download, saving a plan, adding / changing / removing an admin,
+   new backup codes, resetting an authenticator.
+7. Lost phone without backup codes: another super admin uses **Team → Reset authenticator**, or on the server:
+   `npm run admin:reset-2fa -- admin@example.com`.
 
-**Plans:** **Add a plan**, or open a plan to edit name, price (whole rupees, the real price — there is no "was"
+**Dashboard:** total members, sign-ups (7 days), active members (logged in within 30 days), paid members, revenue (real
+payments only), open reports, a 30-day sign-ups chart and the funnel registered → verified → live → paid (real payments only).
+
+**Members:** tabs All, New today, Email not verified, Profile incomplete, Live, Paid, Expired, Hidden, Disabled, Inactive 30+
+days, Deleted, each with a count. Search by name, email, phone or profile ID; filter by gender, city, plan, real / demo and joining date.
+A member's page has every profile detail, contact, all photos (private and removed too), plan and payments, interests, reports
+for and against (a reported message is shown; other messages never are), login history and private notes. **Opening it is logged.**
+
+- **Disable account** asks for a reason: the member is logged out everywhere, leaves search and gets the reason by email.
+  **Activate account** brings back login and profile (a profile the team had hidden stays hidden) and sends an email.
+- **Reset login limits**, **Resend verification email** (only while unverified), **Delete account** (soft delete, needs a code;
+  the email and phone number are freed, payment records are kept).
+
+**Photos:** tabs All, New (7 days), Reported members, Removed. Tap a photo for full size; **Remove** asks for a reason. Files come only
+from `/api/v1/admin/photos/...`, which needs a finished admin login.
+
+**Bell:** checked every 8 seconds. Unread reports stay on top and open that report. Also: profile auto-hidden, new member,
+new payment, failed payment, new-device login. Mark one or all as read.
+
+**Team (super admin):** add an admin, change the role, disable / enable, reset authenticator, remove; never your own access.
+
+**Plans (super admin):** **Add a plan**, or open a plan to edit name, price (whole rupees, the real price — there is no "was"
 price), duration, contact views, badge, extra features (one per line), what is included, order and Active.
 Changes show on /plans at once; members who already bought a plan keep what they paid for.
 
-**Payments & memberships:** filter by date (IST), status, gateway and real/test, then **Export CSV** (opens in
+**Automated** (a dev server with emails in its log; the suites make their own throwaway admins and never touch yours):
+
+```bash
+SMTP_HOST= PAYMENT_PROVIDER=mock npx next dev -p 3100 > e2e-server.log 2>&1
+BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:2fa
+BASE_URL=http://localhost:3100 EMAIL_LOG_FILE=e2e-server.log npm run test:e2e:superadmin   # run this one alone
+```
+
+**Payments & memberships:** filter by date (IST), status, gateway and real/test, then **Export CSV** (super admin only; opens in
 Excel). Memberships: Running / Ended, also exportable.
 
-**Action log:** every hide, block, restore, warning, resolved report, photo removal, deletion, limit reset,
-resent email and plan change, with the admin and the time.
+**Action log:** every admin action with the admin and the time, including opening a member's page and every download.
+There is no way to change or delete entries in the panel.
 
 1. **Payments:** date, member, plan, amount, status (PAID / FAILED / PENDING), *Test payment* badge, order ID and payment ID.
 2. **Active memberships:** member, plan, valid from–to, and contacts used out of the limit.
@@ -245,7 +276,7 @@ Use a phone for the camera steps and a computer for drag-and-drop.
 2. Tap the star on another photo to make it the **Main photo**.
 3. Delete the main photo. The next one becomes the main photo.
 
-**Spot-check and remove (admin, /admin → New photos)**
+**Spot-check and remove (admin, /admin/photos)**
 
 1. New photos appear here, newest first. They are already live.
    - test02 (a man) sees them on Ananya's search card and profile page.

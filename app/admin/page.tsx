@@ -8,17 +8,18 @@ import { StatusBadge, formatDate } from "@/components/account/bits";
 import { ClearRateLimits } from "@/components/admin/clear-rate-limits";
 import { AdminPhoto } from "@/components/admin/admin-photo";
 import { ACCOUNT_STATUS, Tile, nf } from "@/components/admin/bits";
+import { FunnelChart } from "@/components/admin/funnel-chart";
 import { SignupsChart } from "@/components/admin/signups-chart";
 import { formatRupees } from "@/lib/money";
 import { requireAdminPage } from "@/server/auth/page-guard";
 import { testPricePaise } from "@/server/providers/payment";
-import { getDashboardStats, listRecentMembers, signupsPerDay } from "@/server/services/admin.service";
+import { getDashboardStats, listRecentMembers, memberFunnel, signupsPerDay } from "@/server/services/admin.service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 async function Dashboard() {
   await requireAdminPage();
-  const [s, signups, members] = await Promise.all([getDashboardStats(), signupsPerDay(30), listRecentMembers(8)]);
+  const [s, signups, members, funnel] = await Promise.all([getDashboardStats(), signupsPerDay(30), listRecentMembers(8), memberFunnel()]);
 
   const testPrice = testPricePaise();
 
@@ -82,7 +83,10 @@ async function Dashboard() {
         </p>
       </section>
 
-      <SignupsChart data={signups} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <SignupsChart data={signups} />
+        <FunnelChart steps={funnel} />
+      </div>
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section aria-labelledby="members-title" className="space-y-4">

@@ -1,13 +1,14 @@
 import "server-only";
 import { db } from "@/server/db";
+import { Prisma } from "@/generated/prisma/client";
 import { AppError } from "@/server/http";
 import { ErrorCode } from "@/lib/api-types";
 
 export interface RateRule {
   /** Bucket name, e.g. "login:email". */
   name: string;
-  /** What the bucket is keyed on; email buckets can be cleared from /admin. */
-  subject: "email" | "ip";
+  /** What the bucket is keyed on; email buckets can be cleared from /admin, admin ones (user id) never. */
+  subject: "email" | "ip" | "admin";
   limit: number;
   windowSeconds: number;
   /** First sentence of the message a blocked member sees; the wait time is added after it. */
@@ -48,6 +49,9 @@ export const RateRules = {
   messageSendEmail: { name: "message-send:email", subject: "email", limit: 60, windowSeconds: 10 * 60, message: "You are sending messages very quickly." },
   /** Password checks in Account settings (change password, change email, delete account). */
   accountPasswordEmail: { name: "account-password:email", subject: "email", limit: 10, windowSeconds: 15 * 60, message: "There have been too many password attempts." },
+  /** Authenticator and backup codes, per admin account: at login and before sensitive actions. A right code starts it again. */
+  adminCode: { name: "admin-code", subject: "admin", limit: 5, windowSeconds: 15 * 60, message: "There have been too many wrong codes." },
+  adminCodeIp: { name: "admin-code:ip", subject: "ip", limit: 100, windowSeconds: 15 * 60, message: "There have been too many wrong codes." },
   /** "Download my data". */
   dataExportEmail: { name: "data-export:email", subject: "email", limit: 5, windowSeconds: 24 * 60 * 60, message: "You have downloaded your data several times today." },
 } satisfies Record<string, RateRule>;
@@ -65,10 +69,12 @@ async function consume(rule: RateRule, subject: string): Promise<number> {
   const now = new Date();
   const freshReset = new Date(now.getTime() + rule.windowSeconds * 1000);
 
-  let row = await db.rateLimit.upsert({
-    where: { key },
-    create: { key, count: 1, resetAt: freshReset },
-    update: { count: { increment: 1 } },
+  const count = () =>
+    db.rateLimit.upsert({ where: { key }, create: { key, count: 1, resetAt: freshReset }, update: { count: { increment: 1 } } });
+  // Two first requests at the same moment both try to insert the row; the one that loses finds it the second time.
+  let row = await count().catch((err: unknown) => {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return count();
+    throw err;
   });
 
   if (row.resetAt <= now) {
@@ -111,6 +117,11 @@ export async function enforceRateLimits(checks: Array<[RateRule, string]>): Prom
       retryAfter: wait,
     });
   }
+}
+
+/** Starts one bucket again, e.g. after a correct code. */
+export async function clearRateLimit(rule: RateRule, subject: string): Promise<void> {
+  await db.rateLimit.deleteMany({ where: { key: bucketKey(rule, subject) } });
 }
 
 /** Admin: lifts every email-keyed limit (codes, verification, sign-in) for one address. Returns buckets removed. */

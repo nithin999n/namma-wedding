@@ -62,6 +62,11 @@ export function LoginForm({ notice }: { notice?: React.ReactNode }) {
     }
     const home = homePathFor(res.data.user.role);
     const requested = safeNextPath(new URLSearchParams(window.location.search).get("next"), home);
+    if (res.data.twoFactor) {
+      router.replace(`/two-factor${requested.startsWith("/admin/") ? `?next=${encodeURIComponent(requested)}` : ""}`);
+      router.refresh();
+      return;
+    }
     // A ?next= left over from the other role's area would only bounce through the proxy.
     const next = requested.startsWith(home === "/admin" ? "/account" : "/admin") ? home : requested;
     router.replace(next);
