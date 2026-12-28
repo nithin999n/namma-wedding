@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/site/page-hero";
 import { Reveal } from "@/components/site/reveal";
-import { business, proprietorLine, site, udyamLine } from "@/lib/site";
+import { business, site, udyamLine } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "About us",
@@ -49,9 +49,8 @@ export default function AboutPage() {
           <h2>Who runs Nammawedding</h2>
           {/* TODO(client): optionally add a short paragraph about the founder. Owner name is set in src/lib/site.ts. */}
           <p>
-            {site.name} is run by <strong>{business.registeredName}</strong>, a sole proprietorship based in Hubballi,
-            Karnataka, owned and operated by <strong>{proprietorLine}</strong>. {udyamLine}. Read
-            our <Link href="/terms">Terms of Use</Link> and <Link href="/privacy-policy">Privacy Policy</Link>, or{" "}
+            {site.name} is run by <strong>{business.registeredName}</strong>, based in Hubballi, Karnataka.{" "}
+            {udyamLine}. Read our <Link href="/terms">Terms of Use</Link> and <Link href="/privacy-policy">Privacy Policy</Link>, or{" "}
             <Link href="/contact">get in touch</Link>.
           </p>
         </div>

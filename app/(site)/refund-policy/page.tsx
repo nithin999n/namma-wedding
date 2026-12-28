@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal/legal-page";
 import { PhoneLink } from "@/components/site/contact-links";
-import { business, proprietorLine, site } from "@/lib/site";
+import { business, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Refund & cancellation policy",
@@ -17,8 +17,7 @@ export default function RefundPolicyPage() {
     <LegalPage title="Refund & cancellation policy" intro="Clear, simple rules for membership payments on Nammawedding.">
       <p>
         This policy applies to every paid membership bought on {site.name}, run by{" "}
-        <strong>{business.registeredName}</strong>, a sole proprietorship owned and operated by{" "}
-        <strong>{proprietorLine}</strong>. Registering and creating a profile is free; you only pay if you choose a
+        <strong>{business.registeredName}</strong>. Registering and creating a profile is free; you only pay if you choose a
         paid plan on our <Link href="/plans">Membership plans</Link> page.
       </p>
 

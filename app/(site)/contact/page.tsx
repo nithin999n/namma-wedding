@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ClockIcon, MailIcon, MapPinIcon, PhoneIcon, ShieldAlertIcon } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
 import { PhoneLink } from "@/components/site/contact-links";
-import { business, proprietorLine, telHref, udyamLine } from "@/lib/site";
+import { business, telHref, udyamLine } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Contact us",
@@ -51,7 +51,6 @@ export default function ContactPage() {
         </Item>
         <Item icon={MapPinIcon} title="Office address">
           <p className="font-medium">{business.registeredName}</p>
-          <p className="text-muted-foreground">Owned and operated by {proprietorLine}</p>
           <p className="text-muted-foreground">{udyamLine}</p>
           <address className="pt-1 not-italic">
             {business.addressLines.map((line) => (

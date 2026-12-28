@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal/legal-page";
 import { PhoneLink } from "@/components/site/contact-links";
-import { business, proprietorLine, site } from "@/lib/site";
+import { business, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -16,8 +16,7 @@ export default function PrivacyPolicyPage() {
     <LegalPage title="Privacy policy" intro="Your trust matters to us. This policy explains what we collect and why.">
       <p>
         {site.name} (<strong>“we”</strong>, <strong>“us”</strong>) is a matrimony platform at {site.domain}, run by{" "}
-        <strong>{business.registeredName}</strong>, a sole proprietorship owned and operated by{" "}
-        <strong>{proprietorLine}</strong>. This policy explains how we handle the personal information of members and
+        <strong>{business.registeredName}</strong>. This policy explains how we handle the personal information of members and
         visitors, in line with the Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
         By using {site.name}, you agree to this policy.
       </p>

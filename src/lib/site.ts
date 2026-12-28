@@ -16,15 +16,16 @@ const ADDRESS_LINES = [
 const MAPS_QUERY = "Anupama Arcade, Koppikar Road, Hubballi, Karnataka 580020";
 
 export const business = {
-  /** Brand name used in all site text (one word, as in the logo and the Udyam certificate). */
+  /** Brand name used in all site text (one word, as in the logo). */
   tradeName: "Nammawedding",
-  /** Enterprise name exactly as on the Udyam registration certificate. */
-  registeredName: "Nammawedding.com",
+  /**
+   * Registered/legal name shown in the footer, About, Contact, legal pages, receipts and structured data.
+   * The enterprise name on the Udyam certificate is "DHANESH KATHARE"; Nammawedding is the trading name.
+   */
+  registeredName: "Dhanesh Kathare (Sole Proprietor), trading as Nammawedding",
   businessType: "Sole Proprietorship",
   /** MSME Udyam registration number. */
   udyamNumber: "UDYAM-KR-13-0076910",
-  /** Owner's full legal name exactly as on PAN / bank KYC (confirmed by client). Shown as "<name>, Proprietor". */
-  ownerName: "Dhanesh Kathare",
   addressLines: ADDRESS_LINES,
   /** Opens the office address in Google Maps (app on phones, website on desktop). */
   mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(MAPS_QUERY)}`,
@@ -54,12 +55,6 @@ export const business = {
 /** True once a GSTIN is configured; checkout and receipts switch to GST invoices only then. */
 export const gstEnabled: boolean = business.gstNumber.length > 0;
 
-/** "<owner>, Proprietor" — used wherever the site says who owns and operates it. */
-export const proprietorLine = `${business.ownerName}, Proprietor`;
-
-/** "Nammawedding.com, owned by <owner> (Proprietor)" — the footer ownership line (wording asked for by PayU review). */
-export const ownedByLine = `${business.registeredName}, owned by ${business.ownerName} (Proprietor)`;
-
 /** "+91 96202 33525" → "tel:+919620233525" for tap-to-call links. */
 export function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
@@ -72,7 +67,7 @@ export const site = {
   description:
     "Nammawedding is a matrimony platform rooted in Karnataka. Find a life partner among email-verified members from Kannadiga families and communities across India, with privacy built in.",
   /** Effective date shown on the legal pages. Update when the policies change. */
-  policiesUpdated: "27 December 2026",
+  policiesUpdated: "28 December 2026",
 } as const;
 
 /** "MSME (Udyam) Registered: UDYAM-KR-…" — shown in the footer and on About and Contact. */

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal/legal-page";
-import { business, proprietorLine, site } from "@/lib/site";
+import { business, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of use",
@@ -14,8 +14,8 @@ export default function TermsPage() {
   return (
     <LegalPage title="Terms of use" intro="Please read these terms carefully before registering or buying a membership.">
       <p>
-        These terms form an agreement between you and <strong>{business.registeredName}</strong>, a sole proprietorship
-        owned and operated by <strong>{proprietorLine}</strong> (<strong>“we”</strong>, <strong>“us”</strong>), which
+        These terms form an agreement between you and <strong>{business.registeredName}</strong>{" "}
+        (<strong>“we”</strong>, <strong>“us”</strong>), which
         runs the {site.name} website at {site.domain}. By registering or using {site.name}, you agree
         to these terms and to our <Link href="/privacy-policy">Privacy Policy</Link>.
       </p>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal/legal-page";
-import { business, proprietorLine, site, telHref } from "@/lib/site";
+import { business, site, telHref } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Shipping & delivery policy",
@@ -19,8 +19,7 @@ export default function ShippingPolicyPage() {
     >
       <p>
         This policy applies to every paid membership bought on {site.name} ({site.domain}), run by{" "}
-        <strong>{business.registeredName}</strong>, a sole proprietorship owned and operated by{" "}
-        <strong>{proprietorLine}</strong>.
+        <strong>{business.registeredName}</strong>.
       </p>
 
       <h2>1. Online services only, nothing is shipped</h2>
